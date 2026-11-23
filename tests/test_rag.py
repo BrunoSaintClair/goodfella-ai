@@ -39,6 +39,34 @@ class TestScanner:
         assert not any("ignore_me" in s for s in scanned_rel)
         assert len(scanned_rel) == 1
 
+    def test_gitignore_does_not_match_substrings(self, tmp_path: Path):
+        """Regressão: 'build' no .gitignore não pode ignorar src/rebuild.py."""
+        (tmp_path / "src").mkdir()
+        (tmp_path / "build").mkdir()
+        (tmp_path / "src" / "rebuild.py").write_text("x = 1")
+        (tmp_path / "src" / "config.environment.ts").write_text("export const a = 1;")
+        (tmp_path / "other").mkdir()
+        (tmp_path / "other" / "build.py").write_text("x = 2")
+        (tmp_path / ".gitignore").write_text(".env\n/secrets\nbuild/\n")
+
+        scanned = {str(p.relative_to(tmp_path)) for p in scan_workspace(tmp_path)}
+
+        assert "src/rebuild.py" in scanned
+        assert "src/config.environment.ts" in scanned
+        assert "other/build.py" in scanned
+
+    def test_gitignore_negation_and_anchors(self, tmp_path: Path):
+        (tmp_path / "logs").mkdir()
+        (tmp_path / "sub" / "logs").mkdir(parents=True)
+        (tmp_path / "gen.py").write_text("a = 1")
+        (tmp_path / "keep.py").write_text("a = 1")
+        (tmp_path / "sub" / "gen.py").write_text("a = 1")
+        (tmp_path / ".gitignore").write_text("/gen*.py\n*.py\n!keep.py\n")
+
+        scanned = {str(p.relative_to(tmp_path)) for p in scan_workspace(tmp_path)}
+
+        assert scanned == {"keep.py"}
+
     def test_unsupported_extensions_ignored(self, tmp_path: Path):
         (tmp_path / "src").mkdir()
         (tmp_path / "src" / "image.png").write_bytes(b"\x89PNG\r\n\x1a\n")
