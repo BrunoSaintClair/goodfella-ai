@@ -3,6 +3,7 @@ Gerenciamento de configuração global do projeto Goodfella.
 """
 
 import json
+import os
 from pathlib import Path
 from typing import Any, Dict
 
@@ -38,6 +39,24 @@ def get_global_rules_dir() -> Path:
     Não pode ficar dentro de ~/.goodfella_config, pois este é um arquivo JSON.
     """
     return Path.home() / GLOBAL_RULES_DIR_NAME
+
+API_KEY_ENV_VARS = {
+    "openai": ("OPENAI_API_KEY",),
+    "gemini": ("GEMINI_API_KEY", "GOOGLE_API_KEY"),
+    "anthropic": ("ANTHROPIC_API_KEY",),
+    "deepseek": ("DEEPSEEK_API_KEY",),
+}
+
+def get_api_key(config: Dict[str, Any], provider: str) -> str:
+    """
+    Resolve a chave de API do provedor. Variáveis de ambiente têm precedência
+    sobre o ~/.goodfella_config, permitindo não gravar a chave em disco.
+    """
+    for var in API_KEY_ENV_VARS.get(provider, ()):
+        value = os.environ.get(var, "").strip()
+        if value:
+            return value
+    return str((config.get("api_keys") or {}).get(provider, "") or "")
 
 def get_config_path() -> Path:
     """
@@ -81,5 +100,11 @@ def save_config(config: Dict[str, Any]) -> None:
     """
     config_path = get_config_path()
     
-    with open(config_path, "w", encoding="utf-8") as f:
+    # O arquivo contém API keys: cria com permissão 0600 (somente o dono lê/escreve)
+    fd = os.open(config_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
         json.dump(config, f, indent=4, ensure_ascii=False)
+    try:
+        os.chmod(config_path, 0o600)  # corrige arquivos criados antes com permissão frouxa
+    except OSError:
+        pass

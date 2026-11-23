@@ -13,7 +13,7 @@ from goodfella.rag.scanner import scan_workspace
 
 import time
 from goodfella.cli.ui import console, show_spinner, show_timer_spinner
-from goodfella.core.config import load_config, save_config, get_global_rules_dir, DEFAULT_CONFIG
+from goodfella.core.config import load_config, save_config, get_api_key, get_global_rules_dir, DEFAULT_CONFIG
 from goodfella.core.env import init_environment, GOODFELLA_DIR
 from goodfella.rag.db import get_client, get_collection
 from goodfella.rag.chunker import run_indexing_pipeline
@@ -189,7 +189,7 @@ def handle_setup() -> None:
         current_key = config["api_keys"].get(provider, "")
         prompt_msg = f"Digite a API Key para {provider}"
         if current_key:
-            prompt_msg += " (deixe em branco para manter a atual)"
+            prompt_msg += " (deixe em branco para manter a atual; ou use a variável de ambiente)"
             
         console.print("[dim]🔒 Por segurança, a chave digitada não será exibida no terminal.[/dim]")
         key = Prompt.ask(prompt_msg, password=True, default="", show_default=False)
@@ -206,7 +206,7 @@ def handle_status() -> None:
     config = load_config()
     provider = config.get("provider", "ollama").lower()
     model = config["models"].get(provider, "N/A")
-    has_key = bool(config["api_keys"].get(provider, ""))
+    has_key = bool(get_api_key(config, provider))
     
     console.print("\n[bold magenta]=== Status do Goodfella ===[/bold magenta]")
     console.print(f"[info]Provedor Ativo:[/info] {provider}")

@@ -125,3 +125,33 @@ class TestDefaultModels:
         assert models["gemini"] == "gemini-2.5-pro"
         assert models["anthropic"] == "claude-sonnet-5-5"
         assert models["deepseek"] == "deepseek-chat"
+
+
+class TestApiKeySecurity:
+    def test_config_file_is_owner_only(self, tmp_path, monkeypatch):
+        import os, stat
+        from goodfella.core.config import save_config, get_config_path, DEFAULT_CONFIG
+        monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path)
+        get_config_path().write_text("{}")
+        os.chmod(get_config_path(), 0o644)
+        save_config({**DEFAULT_CONFIG, "api_keys": {"openai": "sk-secret"}})
+        assert stat.S_IMODE(get_config_path().stat().st_mode) == 0o600
+
+    def test_env_var_overrides_file(self, monkeypatch):
+        from goodfella.core.config import get_api_key
+        cfg = {"api_keys": {"openai": "from-file"}}
+        assert get_api_key(cfg, "openai") == "from-file"
+        monkeypatch.setenv("OPENAI_API_KEY", "from-env")
+        assert get_api_key(cfg, "openai") == "from-env"
+
+    def test_factory_uses_env_key(self, tmp_path, monkeypatch):
+        from goodfella.core.config import save_config, DEFAULT_CONFIG
+        from goodfella.llm.factory import get_llm
+        monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path)
+        save_config({**DEFAULT_CONFIG, "provider": "openai"})
+        monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+        import pytest
+        with pytest.raises(ValueError):
+            get_llm()
+        monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+        assert get_llm() is not None
