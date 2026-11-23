@@ -191,3 +191,31 @@ class TestSyncAndJIT:
         if res["documents"] and res["documents"][0]:
             for doc in res["documents"][0]:
                 assert "calculate_taxes" not in doc
+
+
+class TestWorkspaceSafety:
+    """Proteção contra indexar a máquina inteira."""
+
+    def test_home_and_root_are_unsafe(self, tmp_path, monkeypatch):
+        from goodfella.core.env import unsafe_workspace_reason
+        monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path)
+        assert unsafe_workspace_reason(tmp_path) is not None
+        assert unsafe_workspace_reason(Path("/")) is not None
+        project = tmp_path / "proj"
+        project.mkdir()
+        assert unsafe_workspace_reason(project) is None
+
+    def test_sync_aborts_when_too_many_files(self, tmp_path, monkeypatch):
+        import pytest
+        from goodfella.core.config import save_config, DEFAULT_CONFIG
+        from goodfella.rag.sync import sync_workspace, WorkspaceTooLargeError
+        monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path / "home")
+        (tmp_path / "home").mkdir()
+        save_config({**DEFAULT_CONFIG, "max_index_files": 3})
+        proj = tmp_path / "proj"
+        proj.mkdir()
+        for i in range(4):
+            (proj / f"f{i}.py").write_text("x = 1")
+        monkeypatch.chdir(proj)
+        with pytest.raises(WorkspaceTooLargeError):
+            sync_workspace(proj)

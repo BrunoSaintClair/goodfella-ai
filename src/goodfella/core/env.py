@@ -3,8 +3,21 @@ Gerenciamento de diretório e ambiente do projeto Goodfella.
 """
 
 from pathlib import Path
+from typing import Optional
 
 GOODFELLA_DIR = ".goodfella"
+
+def unsafe_workspace_reason(path: Optional[Path] = None) -> Optional[str]:
+    """
+    Retorna o motivo pelo qual `path` não deve ser indexado (raiz do sistema ou
+    home do usuário), ou None se o diretório for seguro.
+    """
+    path = (path or Path.cwd()).resolve()
+    if path == Path(path.anchor):
+        return "o diretório raiz do sistema"
+    if path == Path.home().resolve():
+        return "o seu diretório home"
+    return None
 
 def init_environment() -> None:
     """

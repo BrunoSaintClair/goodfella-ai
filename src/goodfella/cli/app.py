@@ -11,6 +11,7 @@ no pyproject.toml, permitindo invocar o Goodfella diretamente via terminal:
 
 import sys
 import time
+from rich.prompt import Confirm
 import logging
 import warnings
 import atexit
@@ -30,7 +31,8 @@ logging.getLogger("google_genai").setLevel(logging.ERROR)
 
 from langchain_core.messages import SystemMessage, HumanMessage
 
-from goodfella.core.env import init_environment
+from goodfella.core.env import init_environment, unsafe_workspace_reason
+from goodfella.rag.sync import WorkspaceTooLargeError
 from goodfella.core.config import load_config
 from goodfella.core.constants import DEFAULT_OLLAMA_NUM_CTX
 from goodfella.rag.chunker import run_indexing_pipeline
@@ -129,11 +131,22 @@ def main() -> None:
     try:
         # 1. Setup do ambiente, readline e Banco de Dados
         setup_readline()
+
+        reason = unsafe_workspace_reason()
+        if reason:
+            console.print(f"[warning]Você está executando o Goodfella em {reason}.[/warning]")
+            console.print("[info]Ele criaria .goodfella/ e .gitignore aqui e indexaria tudo abaixo. Rode na raiz de um projeto.[/info]")
+            if not Confirm.ask("Continuar mesmo assim?", default=False):
+                return
+
         init_environment()
-        
-        with show_spinner("Sincronizando base de código e regras..."):
-            sync_rules()
-            run_indexing_pipeline()
+
+        try:
+            with show_spinner("Sincronizando base de código e regras..."):
+                sync_rules()
+                run_indexing_pipeline()
+        except WorkspaceTooLargeError as e:
+            console.print(f"\n[warning]Indexação ignorada: {e}[/warning]")
             
         # 2. Inicialização da Instância LangChain
         llm = None

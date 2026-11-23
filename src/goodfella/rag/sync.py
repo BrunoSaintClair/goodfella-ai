@@ -5,8 +5,21 @@ Mecanismo de sincronização do RAG.
 from pathlib import Path
 from typing import List, Dict, Union
 
+from goodfella.core.config import load_config
+from goodfella.core.constants import MAX_INDEXED_FILES
 from goodfella.rag.db import get_client, get_collection
 from goodfella.rag.scanner import scan_workspace
+
+class WorkspaceTooLargeError(Exception):
+    """O projeto tem mais arquivos indexáveis do que o limite permitido."""
+
+    def __init__(self, found: int, limit: int):
+        self.found = found
+        self.limit = limit
+        super().__init__(
+            f"{found} arquivos indexáveis (limite: {limit}). Esta pasta parece grande demais para ser um projeto; "
+            "rode o Goodfella na raiz do projeto, adicione pastas ao .gitignore ou aumente 'max_index_files' em ~/.goodfella_config."
+        )
 
 def get_indexed_files_mtime(collection) -> Dict[str, float]:
     """
@@ -38,11 +51,17 @@ def sync_workspace(workspace_dir: Union[Path, str] = None) -> List[Path]:
     elif isinstance(workspace_dir, str):
         workspace_dir = Path(workspace_dir)
         
+    # 1. Escaneia a árvore física atual validada (antes de tocar no banco)
+    valid_files_paths = scan_workspace(workspace_dir)
+
+    limit = load_config().get("max_index_files", MAX_INDEXED_FILES)
+    if not isinstance(limit, int) or isinstance(limit, bool) or limit <= 0:
+        limit = MAX_INDEXED_FILES
+    if len(valid_files_paths) > limit:
+        raise WorkspaceTooLargeError(len(valid_files_paths), limit)
+
     client = get_client()
     collection = get_collection(client)
-    
-    # 1. Escaneia a árvore física atual validada
-    valid_files_paths = scan_workspace(workspace_dir)
     
     current_files = {}
     for p in valid_files_paths:

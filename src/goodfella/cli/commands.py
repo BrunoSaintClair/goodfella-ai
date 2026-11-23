@@ -17,6 +17,7 @@ from goodfella.core.config import load_config, save_config, get_global_rules_dir
 from goodfella.core.env import init_environment, GOODFELLA_DIR
 from goodfella.rag.db import get_client, get_collection
 from goodfella.rag.chunker import run_indexing_pipeline
+from goodfella.rag.sync import WorkspaceTooLargeError
 from goodfella.knowledge.rules import sync_rules, get_rules_directories
 
 def extract_code_signals(code: str) -> str:
@@ -229,9 +230,13 @@ def handle_refresh() -> None:
     Força a sincronização do banco vetorial local (RAG).
     """
     console.print()
-    with show_spinner("Sincronizando base de código e regras..."):
-        sync_rules()
-        run_indexing_pipeline()
+    try:
+        with show_spinner("Sincronizando base de código e regras..."):
+            sync_rules()
+            run_indexing_pipeline()
+    except WorkspaceTooLargeError as e:
+        console.print(f"[danger]Sincronização abortada:[/danger] {e}\n")
+        return
     console.print("[success]Sincronização concluída![/success]\n")
 
 def handle_rebuild() -> None:
@@ -253,9 +258,13 @@ def handle_rebuild() -> None:
             
             # Recria o diretório se necessário e roda a pipeline
             init_environment()
-            with show_spinner("Reconstruindo base vetorial..."):
-                sync_rules()
-                run_indexing_pipeline()
+            try:
+                with show_spinner("Reconstruindo base vetorial..."):
+                    sync_rules()
+                    run_indexing_pipeline()
+            except WorkspaceTooLargeError as e:
+                console.print(f"[danger]Reconstrução abortada:[/danger] {e}\n")
+                return
             console.print("[success]Base reconstruída com sucesso![/success]\n")
         except Exception as e:
             console.print(f"[danger]Erro ao reconstruir base:[/danger] {e}\n")

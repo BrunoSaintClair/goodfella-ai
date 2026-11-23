@@ -47,6 +47,9 @@ SUPPORTED_EXTENSIONS: frozenset[str] = frozenset({
     ".dockerfile", ".tf", ".hcl",
 })
 
+# === Limites de indexação ===
+MAX_INDEXED_FILES = 5000  # acima disso a indexação é abortada (configurável via "max_index_files")
+
 # === Chunking ===
 DEFAULT_CHUNK_SIZE = 1000
 DEFAULT_CHUNK_OVERLAP = 150
