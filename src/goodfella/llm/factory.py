@@ -4,7 +4,7 @@ Fábrica de Provedores de LLM .
 
 from langchain_core.language_models.chat_models import BaseChatModel
 
-from goodfella.core.config import load_config
+from goodfella.core.config import load_config, DEFAULT_CONFIG
 from goodfella.core.constants import DEFAULT_OLLAMA_MODEL, DEFAULT_OLLAMA_NUM_CTX
 
 def get_llm() -> BaseChatModel:
@@ -24,7 +24,7 @@ def get_llm() -> BaseChatModel:
         api_key = api_keys.get("openai")
         if not api_key:
             raise ValueError("Chave de API da OpenAI não configurada. Edite o ~/.goodfella_config")
-        model_name = models.get("openai", "gpt-4o")
+        model_name = models.get("openai", DEFAULT_CONFIG["models"]["openai"])
         if not model_name or not isinstance(model_name, str):
             raise ValueError("Modelo da OpenAI inválido ou vazio. Verifique 'models' no ~/.goodfella_config")
         return ChatOpenAI(api_key=api_key, model=model_name, streaming=True)
@@ -36,7 +36,7 @@ def get_llm() -> BaseChatModel:
         api_key = api_keys.get("gemini")
         if not api_key:
             raise ValueError("Chave de API do Gemini não configurada. Edite o ~/.goodfella_config")
-        model_name = models.get("gemini", "gemini-1.5-pro")
+        model_name = models.get("gemini", DEFAULT_CONFIG["models"]["gemini"])
         if not model_name or not isinstance(model_name, str):
             raise ValueError("Modelo do Gemini inválido ou vazio. Verifique 'models' no ~/.goodfella_config")
         return ChatGoogleGenerativeAI(google_api_key=api_key, model=model_name, streaming=True)
@@ -46,7 +46,7 @@ def get_llm() -> BaseChatModel:
         api_key = api_keys.get("anthropic")
         if not api_key:
             raise ValueError("Chave de API da Anthropic não configurada.")
-        model_name = models.get("anthropic", "claude-3-5-sonnet-20240620")
+        model_name = models.get("anthropic", DEFAULT_CONFIG["models"]["anthropic"])
         if not model_name or not isinstance(model_name, str):
             raise ValueError("Modelo da Anthropic inválido ou vazio. Verifique 'models' no ~/.goodfella_config")
         return ChatAnthropic(api_key=api_key, model_name=model_name, streaming=True)
@@ -56,7 +56,7 @@ def get_llm() -> BaseChatModel:
         api_key = api_keys.get("deepseek")
         if not api_key:
             raise ValueError("Chave de API do DeepSeek não configurada.")
-        model_name = models.get("deepseek", "deepseek-coder")
+        model_name = models.get("deepseek", DEFAULT_CONFIG["models"]["deepseek"])
         if not model_name or not isinstance(model_name, str):
             raise ValueError("Modelo do DeepSeek inválido ou vazio. Verifique 'models' no ~/.goodfella_config")
         return ChatOpenAI(

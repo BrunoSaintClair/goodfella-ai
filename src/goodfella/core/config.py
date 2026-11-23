@@ -16,9 +16,9 @@ DEFAULT_CONFIG = {
     "models": {
         "ollama": "qwen2.5-coder:1.5b",
         "openai": "gpt-4o",
-        "gemini": "gemini-1.5-pro",
-        "anthropic": "claude-3-5-sonnet-20240620",
-        "deepseek": "deepseek-coder"
+        "gemini": "gemini-2.5-pro",
+        "anthropic": "claude-sonnet-5-5",
+        "deepseek": "deepseek-chat"
     },
     "api_keys": {
         "openai": "",

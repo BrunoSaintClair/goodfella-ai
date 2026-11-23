@@ -116,3 +116,12 @@ class TestOllamaContextWindow:
         with patch.object(console, "print") as mock_print:
             warn_if_context_exceeded([MagicMock(content="curto")])
         assert not mock_print.called
+
+
+class TestDefaultModels:
+    def test_no_discontinued_default_models(self):
+        from goodfella.core.config import DEFAULT_CONFIG
+        models = DEFAULT_CONFIG["models"]
+        assert models["gemini"] == "gemini-2.5-pro"
+        assert models["anthropic"] == "claude-sonnet-5-5"
+        assert models["deepseek"] == "deepseek-chat"
