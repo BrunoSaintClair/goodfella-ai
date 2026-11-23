@@ -139,7 +139,9 @@ def main() -> None:
             if not user_input.strip():
                 continue
                 
-            cmd = user_input.strip().lower()
+            raw_input = user_input.strip()
+            # Apenas o roteamento ignora maiúsculas; argumentos (ex: nomes de arquivo) preservam o case.
+            cmd = raw_input.lower()
             if cmd.startswith("/"):
                 if cmd in ["/exit", "/quit"]:
                     break
@@ -193,14 +195,14 @@ def main() -> None:
             
             if cmd == "/review" or cmd.startswith("/review "):
                 is_review_cmd = True
-                user_msg, sys_prompt = handle_review(cmd)
+                user_msg, sys_prompt = handle_review(raw_input)
                 if not user_msg:
                     continue
                 user_input = user_msg
                 system_prompt = sys_prompt
             elif cmd == "/deep-review" or cmd.startswith("/deep-review "):
                 is_review_cmd = True
-                user_msg, sys_prompt = handle_deep_review(cmd)
+                user_msg, sys_prompt = handle_deep_review(raw_input)
                 if not user_msg:
                     continue
                 user_input = user_msg

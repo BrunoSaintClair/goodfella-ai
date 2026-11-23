@@ -275,6 +275,26 @@ class TestMemoryIsolation:
         assert review_sys_prompt not in raw_json_text
         assert "Você é um Code Reviewer estrito" not in raw_json_text
 
+    @patch("goodfella.cli.app.get_llm")
+    @patch("goodfella.cli.app.handle_review")
+    @patch("goodfella.cli.app.init_environment")
+    @patch("goodfella.cli.app.sync_rules")
+    @patch("goodfella.cli.app.run_indexing_pipeline")
+    def test_review_arguments_preserve_case(
+        self, mock_pipeline, mock_sync, mock_init, mock_review, mock_get_llm,
+        tmp_path: Path, monkeypatch,
+    ):
+        """Regressão: /review src/MyService.java não pode virar src/myservice.java."""
+        monkeypatch.chdir(tmp_path)
+        init_environment()
+        mock_review.return_value = (None, None)
+        mock_get_llm.return_value = MagicMock()
+
+        with patch.object(console, "input", side_effect=["/review src/MyService.java", "/exit"]):
+            main()
+
+        mock_review.assert_called_once_with("/review src/MyService.java")
+
 
 class TestUIComponents:
     """Validação de componentes visuais, spinners, temas e utilitários de UI."""
