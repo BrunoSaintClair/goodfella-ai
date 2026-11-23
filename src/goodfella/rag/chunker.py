@@ -8,6 +8,7 @@ from typing import List, Union
 from langchain_text_splitters import Language, RecursiveCharacterTextSplitter
 
 from goodfella.core.constants import DEFAULT_CHUNK_SIZE, DEFAULT_CHUNK_OVERLAP
+from goodfella.core.logs import get_logger
 from goodfella.rag.db import get_client, get_collection
 from goodfella.rag.sync import sync_workspace
 
@@ -102,9 +103,9 @@ def index_files(files: List[Path], workspace_dir: Union[Path, str] = None) -> No
                 })
                 ids_to_add.append(chunk_id)
                 
-        except (UnicodeDecodeError, IOError):
-            # Ignora binários não detectados ou erros de permissão de leitura
-            pass
+        except (UnicodeDecodeError, IOError) as e:
+            # Binários não detectados ou erros de permissão: o arquivo fica fora do índice
+            get_logger().warning("Arquivo não indexado (%s): %s", file_path, e)
             
     if docs_to_add:
         # ChromaDB possui limites em chamadas de batching. 

@@ -9,6 +9,8 @@ from typing import List, Dict
 from langchain_core.messages import BaseMessage, HumanMessage, AIMessage
 
 from goodfella.core.env import GOODFELLA_DIR
+from goodfella.core.logs import get_logger
+
 
 MAX_HISTORY_MESSAGES = 20
 
@@ -36,8 +38,8 @@ def load_history(workspace_dir: Path = None) -> List[BaseMessage]:
                 messages.append(HumanMessage(content=msg.get("content", "")))
             elif msg.get("role") == "ai":
                 messages.append(AIMessage(content=msg.get("content", "")))
-    except (json.JSONDecodeError, IOError):
-        pass
+    except (json.JSONDecodeError, IOError) as e:
+        get_logger().warning("Histórico de chat ilegível (%s): %s", history_path, e)
     
     if len(messages) > MAX_HISTORY_MESSAGES:
         messages = messages[-MAX_HISTORY_MESSAGES:]
@@ -52,8 +54,8 @@ def clear_history(workspace_dir: Path = None) -> None:
     if history_path.exists():
         try:
             history_path.unlink()
-        except IOError:
-            pass
+        except IOError as e:
+            get_logger().warning("Não foi possível apagar o histórico (%s): %s", history_path, e)
 
 def save_message(role: str, content: str, workspace_dir: Path = None) -> None:
     """
@@ -69,8 +71,13 @@ def save_message(role: str, content: str, workspace_dir: Path = None) -> None:
         try:
             with open(history_path, "r", encoding="utf-8") as f:
                 data = json.load(f)
-        except (json.JSONDecodeError, IOError):
-            pass
+        except (json.JSONDecodeError, IOError) as e:
+            # O histórico corrompido será sobrescrito: preserva uma cópia para recuperação manual
+            get_logger().warning("Histórico corrompido (%s), recomeçando do zero: %s", history_path, e)
+            try:
+                history_path.replace(history_path.with_suffix(".json.corrupt"))
+            except OSError:
+                pass
             
     data.append({"role": role, "content": content})
     

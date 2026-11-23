@@ -34,6 +34,7 @@ from langchain_core.messages import SystemMessage, HumanMessage
 from goodfella.core.env import init_environment, unsafe_workspace_reason
 from goodfella.rag.sync import WorkspaceTooLargeError
 from goodfella.core.config import load_config
+from goodfella.core.logs import get_logger
 from goodfella.core.constants import DEFAULT_OLLAMA_NUM_CTX
 from goodfella.rag.chunker import run_indexing_pipeline
 from goodfella.rag.db import get_client, get_collection
@@ -58,13 +59,13 @@ def setup_readline(history_file: Optional[Path] = None, force: bool = False) -> 
     try:
         if history_file.exists():
             readline.read_history_file(str(history_file))
-    except Exception:
-        pass
+    except Exception as e:
+        get_logger().debug("Não foi possível ler o histórico do readline: %s", e)
 
     try:
         readline.set_history_length(1000)
-    except Exception:
-        pass
+    except Exception as e:
+        get_logger().debug("Não foi possível definir o tamanho do histórico do readline: %s", e)
 
     atexit.register(save_readline_history, history_file)
 
@@ -76,8 +77,8 @@ def save_readline_history(history_file: Optional[Path] = None) -> None:
         history_file = Path.home() / ".goodfella_history"
     try:
         readline.write_history_file(str(history_file))
-    except Exception:
-        pass
+    except Exception as e:
+        get_logger().debug("Não foi possível salvar o histórico do readline: %s", e)
 
 def extract_chunk_text(content: Any) -> str:
     """Extrai texto normalizado de um chunk do LLM, suportando strings e listas de blocos."""
@@ -147,6 +148,10 @@ def main() -> None:
                 run_indexing_pipeline()
         except WorkspaceTooLargeError as e:
             console.print(f"\n[warning]Indexação ignorada: {e}[/warning]")
+        except Exception as e:
+            get_logger().error("Falha ao sincronizar a base vetorial: %s", e, exc_info=True)
+            console.print(f"\n[warning]Não foi possível sincronizar a base vetorial: {e}[/warning]")
+            console.print("[info]O chat segue sem contexto atualizado. Se usa embeddings via Ollama, verifique se o modelo foi baixado. Detalhes em .goodfella/goodfella.log[/info]")
             
         # 2. Inicialização da Instância LangChain
         llm = None
@@ -245,8 +250,9 @@ def main() -> None:
                     rag_results = col.query(query_texts=[user_input], n_results=3)
                     if rag_results and rag_results.get("documents") and rag_results["documents"][0]:
                         rag_context = "\n\n".join(rag_results["documents"][0])
-                except Exception:
-                    pass
+                except Exception as e:
+                    get_logger().warning("Falha ao consultar o RAG no chat: %s", e, exc_info=True)
+                    console.print("[warning]Contexto do projeto (RAG) indisponível nesta resposta. Detalhes em .goodfella/goodfella.log[/warning]")
                 
                 if rag_context:
                     system_prompt = (
@@ -301,7 +307,9 @@ def main() -> None:
                     
                     console.print(f"\n\n[info]✓ Concluído em {total_time:.1f}s (Preparo: {ttft_end - start_time:.1f}s) | ~{chunk_count} tokens | Vel: {tps:.1f} t/s[/info]")
                 except StopIteration:
-                    pass
+                    get_logger().warning("O provedor retornou uma resposta vazia.")
+                    console.print("\n[warning]O modelo não retornou nenhuma resposta. Tente novamente ou verifique o modelo configurado.[/warning]")
+                    continue
             except Exception as e:
                 error_msg = str(e)
                 error_msg_lower = error_msg.lower()
@@ -340,6 +348,7 @@ def main() -> None:
             
         save_readline_history()
     except Exception as e:
+        get_logger().critical("Erro fatal: %s", e, exc_info=True)
         console.print(f"\n[danger]Erro Fatal: {e}[/danger]")
         sys.exit(1)
 

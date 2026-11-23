@@ -77,6 +77,7 @@ Inicie o Goodfella normalmente e digite o comando `/setup`. Um menu interativo g
 - Provedor, modelos e chaves: `~/.goodfella_config` (JSON). Use `ollama_num_ctx` (padrão `8192`) para ajustar a janela de contexto do Ollama.
 - Embeddings do RAG: por padrão usa o modelo ONNX embutido do Chroma, que é **baixado da internet na primeira execução** (depois funciona offline). Para ficar 100% local e com melhor suporte a português, rode `ollama pull nomic-embed-text` e configure `"embedding": {"provider": "ollama", "model": "nomic-embed-text"}`. Cada configuração usa uma coleção própria; use `/refresh` após trocar.
 - Chaves de API: podem vir de variáveis de ambiente (`OPENAI_API_KEY`, `GEMINI_API_KEY`/`GOOGLE_API_KEY`, `ANTHROPIC_API_KEY`, `DEEPSEEK_API_KEY`), que têm precedência sobre o arquivo. O `~/.goodfella_config` é gravado com permissão `0600`.
+- Logs: falhas recuperáveis (RAG indisponível, arquivos ilegíveis, histórico corrompido) são registradas em `.goodfella/goodfella.log` do projeto.
 - Limite de indexação: `max_index_files` (padrão `5000`).
 - Regras globais: `~/.goodfella_rules/` · regras do projeto: `.goodfella/rules/`.
 

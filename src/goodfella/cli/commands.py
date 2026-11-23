@@ -12,6 +12,7 @@ from typing import Tuple, Optional, List, Dict
 from goodfella.rag.scanner import scan_workspace
 
 import time
+from goodfella.core.logs import get_logger
 from goodfella.cli.ui import console, show_spinner, show_timer_spinner
 from goodfella.core.config import load_config, save_config, get_api_key, get_global_rules_dir, DEFAULT_CONFIG
 from goodfella.core.env import init_environment, GOODFELLA_DIR
@@ -255,8 +256,8 @@ def handle_rebuild() -> None:
             client = get_client()
             try:
                 client.delete_collection(get_collection_name())
-            except Exception:
-                pass
+            except Exception as e:
+                get_logger().info("Coleção não removida no /rebuild (provavelmente inexistente): %s", e)
             
             console.print("[info]Banco apagado. Reconstruindo...[/info]")
             
@@ -383,8 +384,8 @@ def handle_review(cmd: str) -> Tuple[Optional[str], Optional[str]]:
                             try:
                                 content = Path(fp).read_text(encoding="utf-8")
                                 unique_rule_files[fp] = content
-                            except Exception:
-                                pass
+                            except Exception as e:
+                                get_logger().warning("Regra recuperada não pôde ser lida (%s): %s", fp, e)
 
         rules_context = format_rules_context(unique_rule_files)
     except Exception as e:
@@ -584,6 +585,7 @@ def handle_deep_review(cmd: str) -> Tuple[Optional[str], Optional[str]]:
         
     code_blocks = []
     file_names = []
+    skipped_files = []
     total_chars = 0
     
     for f_path in valid_files:
@@ -595,8 +597,12 @@ def handle_deep_review(cmd: str) -> Tuple[Optional[str], Optional[str]]:
             code_blocks.append(formatted_content)
             file_names.append(rel_path)
             total_chars += len(formatted_content)
-        except Exception:
-            pass
+        except Exception as e:
+            skipped_files.append(str(f_path))
+            get_logger().warning("Arquivo ignorado no /deep-review (%s): %s", f_path, e)
+
+    if skipped_files:
+        console.print(f"[warning]{len(skipped_files)} arquivo(s) não puderam ser lidos e ficaram fora do Deep Review (detalhes em .goodfella/goodfella.log).[/warning]")
             
     # Carrega TODAS as regras (bypass RAG)
     rule_files = {}
@@ -609,8 +615,8 @@ def handle_deep_review(cmd: str) -> Tuple[Optional[str], Optional[str]]:
                 content = md_file.read_text(encoding="utf-8")
                 rule_files[str(md_file.absolute())] = content
                 total_chars += len(content)
-            except Exception:
-                pass
+            except Exception as e:
+                get_logger().warning("Regra ignorada no /deep-review (%s): %s", md_file, e)
     
     rules_context = format_rules_context(rule_files)
                 

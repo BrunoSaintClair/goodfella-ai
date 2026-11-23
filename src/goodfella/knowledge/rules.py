@@ -9,6 +9,7 @@ from langchain_text_splitters import Language, RecursiveCharacterTextSplitter
 
 from goodfella.core.config import get_global_rules_dir
 from goodfella.core.env import GOODFELLA_DIR
+from goodfella.core.logs import get_logger
 from goodfella.rag.db import get_client, get_collection
 
 def get_rules_directories(workspace_dir: Union[Path, str] = None) -> List[Path]:
@@ -86,8 +87,8 @@ def sync_rules(workspace_dir: Union[Path, str] = None) -> int:
                     ids_to_add.append(chunk_id)
                     
                 indexed_count += 1
-            except (UnicodeDecodeError, IOError):
-                pass
+            except (UnicodeDecodeError, IOError) as e:
+                get_logger().warning("Regra não carregada (%s): %s", md_file, e)
                 
     if docs_to_add:
         batch_size = 5000
@@ -106,7 +107,7 @@ def sync_rules(workspace_dir: Union[Path, str] = None) -> int:
             orphan_rule_ids = [rid for rid in existing_rules["ids"] if rid not in current_rule_ids]
             if orphan_rule_ids:
                 collection.delete(ids=orphan_rule_ids)
-    except Exception:
-        pass
+    except Exception as e:
+        get_logger().warning("Falha ao remover regras órfãs: %s", e, exc_info=True)
         
     return indexed_count
