@@ -270,12 +270,12 @@ def handle_help() -> None:
     
     commands = [
         ("/help", "Exibe mensagem de ajuda com todos os comandos."),
-        ("/setup", "Configura provedor (Ollama, OpenAI, Gemini) e chaves de API."),
+        ("/setup", "Configura provedor (Ollama, OpenAI, Gemini, Anthropic, DeepSeek) e chaves de API."),
         ("/status", "Mostra o status atual: provedor ativo, chaves e tamanho do banco vetorial."),
         ("/refresh", "Força a sincronização dos arquivos do projeto com o banco vetorial local."),
         ("/rebuild", "Apaga fisicamente o banco vetorial e reconstrói do zero (útil para corrupções)."),
         ("/review [arquivos]", "Inicia revisão de código cruzada com regras arquiteturais via RAG."),
-        ("/deep-review", "Faz o bypass do RAG e empacota todo o projeto + regras para o LLM (O Curinga)."),
+        ("/deep-review", "Faz o bypass do RAG e envia todo o projeto + regras ao provedor ativo (pode ser caro em nuvem)."),
         ("/rule add", "Adiciona uma nova regra ou anti-pattern ao projeto (local ou global)."),
         ("/clear", "Limpa a tela do terminal."),
         ("/reset", "Apaga o histórico de conversação atual."),
