@@ -67,3 +67,18 @@ class TestEntryPoint:
         from goodfella.cli.app import main
         result = main()
         assert result is None
+
+
+class TestGlobalRulesDir:
+    """Regressão: regras globais não podem colidir com o arquivo ~/.goodfella_config."""
+
+    def test_global_rules_dir_is_not_inside_config_file(self, tmp_path, monkeypatch):
+        from goodfella.core.config import get_config_path, get_global_rules_dir, save_config, DEFAULT_CONFIG
+
+        monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path)
+        save_config(DEFAULT_CONFIG)
+
+        rules_dir = get_global_rules_dir()
+        assert get_config_path() not in rules_dir.parents
+        rules_dir.mkdir(parents=True, exist_ok=True)
+        assert rules_dir.is_dir()

@@ -25,6 +25,16 @@ DEFAULT_CONFIG = {
     }
 }
 
+GLOBAL_RULES_DIR_NAME = ".goodfella_rules"
+
+def get_global_rules_dir() -> Path:
+    """
+    Retorna o diretório de regras globais (~/.goodfella_rules).
+
+    Não pode ficar dentro de ~/.goodfella_config, pois este é um arquivo JSON.
+    """
+    return Path.home() / GLOBAL_RULES_DIR_NAME
+
 def get_config_path() -> Path:
     """
     Retorna o caminho absoluto do arquivo de configuração global.

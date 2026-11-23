@@ -24,7 +24,7 @@ class TestRuleDirectories:
         assert (builtin_dir / "rules").exists()
         assert (builtin_dir / "anti_patterns").exists()
 
-        assert global_dir == Path.home() / ".goodfella_config" / "rules"
+        assert global_dir == Path.home() / ".goodfella_rules"
         assert local_dir == tmp_path / GOODFELLA_DIR / "rules"
 
 
@@ -127,7 +127,7 @@ class TestGlobalVsLocalRules:
     def test_global_rules_accessible_across_projects(self, tmp_path: Path, monkeypatch):
         # 1. Configura diretório global mockado
         mock_home = tmp_path / "home"
-        global_rules_dir = mock_home / ".goodfella_config" / "rules"
+        global_rules_dir = mock_home / ".goodfella_rules"
         global_rules_dir.mkdir(parents=True, exist_ok=True)
 
         global_rule = global_rules_dir / "diretriz_seguranca.md"
@@ -414,7 +414,7 @@ class TestHandleRuleAddInteractive:
 
         handle_rule_add()
 
-        dest_file = mock_home / ".goodfella_config" / "rules" / "regra_global_seguranca.md"
+        dest_file = mock_home / ".goodfella_rules" / "regra_global_seguranca.md"
         assert dest_file.exists()
         assert "Regra Global de Segurança" in dest_file.read_text(encoding="utf-8")
 

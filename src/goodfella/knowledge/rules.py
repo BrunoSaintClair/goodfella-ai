@@ -7,6 +7,7 @@ from typing import List, Union
 
 from langchain_text_splitters import Language, RecursiveCharacterTextSplitter
 
+from goodfella.core.config import get_global_rules_dir
 from goodfella.core.env import GOODFELLA_DIR
 from goodfella.rag.db import get_client, get_collection
 
@@ -14,7 +15,7 @@ def get_rules_directories(workspace_dir: Union[Path, str] = None) -> List[Path]:
     """
     Retorna a lista de diretórios onde as regras em Markdown devem ser procuradas.
     1. Builtin: <package>/knowledge
-    2. Global: ~/.goodfella_config/rules
+    2. Global: ~/.goodfella_rules
     3. Local: <workspace>/.goodfella/rules
     """
     if workspace_dir is None:
@@ -23,7 +24,7 @@ def get_rules_directories(workspace_dir: Union[Path, str] = None) -> List[Path]:
         workspace_dir = Path(workspace_dir)
         
     builtin_rules_dir = Path(__file__).parent
-    global_rules_dir = Path.home() / ".goodfella_config" / "rules"
+    global_rules_dir = get_global_rules_dir()
     local_rules_dir = workspace_dir / GOODFELLA_DIR / "rules"
     
     return [builtin_rules_dir, global_rules_dir, local_rules_dir]
