@@ -16,7 +16,11 @@ class TestPackageSetup:
     """Verifica que o pacote foi instalado corretamente."""
 
     def test_version_is_set(self):
-        assert __version__ == "0.1.0"
+        import tomllib
+        from pathlib import Path
+        pyproject = Path(__file__).resolve().parent.parent / "pyproject.toml"
+        expected = tomllib.loads(pyproject.read_text(encoding="utf-8"))["project"]["version"]
+        assert __version__ == expected
 
     def test_version_is_semver(self):
         parts = __version__.split(".")
