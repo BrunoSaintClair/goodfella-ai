@@ -9,7 +9,7 @@ O Goodfella analisa códigos, detecta violações de princípios (SOLID, Clean A
 ## Características
 
 - 🔒 **Local-First** — Processamento padrão 100% local via Ollama
-- ☁️ **Multi-Provedor** — Suporte a OpenAI, Anthropic, Gemini
+- ☁️ **Multi-Provedor** — Suporte a OpenAI, Anthropic, Gemini e DeepSeek
 - 🧠 **RAG Inteligente** — Base vetorial com ChromaDB embutido
 - 📂 **Isolamento por Projeto** — Contextos independentes por diretório
 - 💬 **Chat Interativo** — REPL fluido no terminal com Rich
@@ -41,9 +41,9 @@ O Goodfella foi desenhado para ser **Local-First**. Por padrão, ele tentará se
 
 **Como usar com o Ollama (Padrão):**
 1. Certifique-se de que o Ollama está instalado e rodando no seu terminal (`ollama serve`).
-2. Baixe o modelo padrão do Goodfella (Qwen 2.5 Coder):
+2. Baixe o modelo padrão do Goodfella (Qwen 2.5 Coder, 1.5B — leve, roda sem GPU). Para análises melhores, use uma variante maior (ex: `qwen2.5-coder:7b`) e informe o nome no `/setup`:
    ```bash
-   ollama pull qwen2.5-coder:7b
+   ollama pull qwen2.5-coder:1.5b
    ```
 3. Rode o comando `goodfella` no seu projeto e a CLI se conectará automaticamente.
 
@@ -60,13 +60,22 @@ Inicie o Goodfella normalmente e digite o comando `/setup`. Um menu interativo g
 
 | Comando | Descrição |
 |---------|-----------|
-| `/review` | Revisão estrita de Clean Architecture/SOLID |
-| `/deep-review` | Análise completa via modelo Cloud |
-| `/setup` | Assistente de configuração de provedor |
+| `/help` | Lista os comandos disponíveis |
+| `/review [arquivos]` | Revisão estrita de Clean Architecture/SOLID dos arquivos escolhidos, usando as regras via RAG |
+| `/deep-review` | Envia **todo o repositório** + regras ao provedor ativo (Ollama ou nuvem). Pede confirmação e, em nuvem, pode gerar custo alto; em modelos locais pequenos o contexto pode ser insuficiente |
+| `/setup` | Assistente de configuração de provedor (Ollama, OpenAI, Gemini, Anthropic, DeepSeek), modelo e chave de API |
 | `/status` | Saúde do sistema e provedor ativo |
-| `/rule add` | Adicionar regra customizada |
+| `/refresh` | Sincroniza o banco vetorial com os arquivos do projeto |
 | `/rebuild` | Reconstruir banco vetorial do zero |
-| `/quit` | Encerrar e salvar histórico |
+| `/rule add` | Adicionar regra ou anti-pattern customizado (local ou global) |
+| `/clear` | Limpa a tela do terminal |
+| `/reset` | Apaga o histórico de conversa do projeto |
+| `/exit`, `/quit` | Encerrar e salvar histórico |
+
+### Configuração
+
+- Provedor, modelos e chaves: `~/.goodfella_config` (JSON). Use `ollama_num_ctx` (padrão `8192`) para ajustar a janela de contexto do Ollama.
+- Regras globais: `~/.goodfella_rules/` · regras do projeto: `.goodfella/rules/`.
 
 ## Stack Técnica
 
