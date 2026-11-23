@@ -53,6 +53,7 @@ DEFAULT_CHUNK_OVERLAP = 150
 
 # === Modelos ===
 DEFAULT_OLLAMA_MODEL = "qwen2.5-coder:1.5b"
+DEFAULT_OLLAMA_NUM_CTX = 8192  # janela de contexto pedida ao Ollama (o padrão dele é muito pequeno)
 DEFAULT_EMBEDDING_MODEL = "nomic-embed-text"
 
 # === Prefixos de Comando ===

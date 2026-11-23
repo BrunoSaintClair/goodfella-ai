@@ -5,7 +5,7 @@ Fábrica de Provedores de LLM .
 from langchain_core.language_models.chat_models import BaseChatModel
 
 from goodfella.core.config import load_config
-from goodfella.core.constants import DEFAULT_OLLAMA_MODEL
+from goodfella.core.constants import DEFAULT_OLLAMA_MODEL, DEFAULT_OLLAMA_NUM_CTX
 
 def get_llm() -> BaseChatModel:
     """
@@ -72,4 +72,7 @@ def get_llm() -> BaseChatModel:
         model_name = models.get("ollama", DEFAULT_OLLAMA_MODEL)
         if not model_name or not isinstance(model_name, str):
             raise ValueError("Modelo do Ollama inválido ou vazio. Verifique 'models' no ~/.goodfella_config")
-        return ChatOllama(model=model_name)
+        num_ctx = config.get("ollama_num_ctx", DEFAULT_OLLAMA_NUM_CTX)
+        if not isinstance(num_ctx, int) or isinstance(num_ctx, bool) or num_ctx <= 0:
+            num_ctx = DEFAULT_OLLAMA_NUM_CTX
+        return ChatOllama(model=model_name, num_ctx=num_ctx)

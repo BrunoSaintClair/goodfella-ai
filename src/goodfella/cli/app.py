@@ -32,6 +32,7 @@ from langchain_core.messages import SystemMessage, HumanMessage
 
 from goodfella.core.env import init_environment
 from goodfella.core.config import load_config
+from goodfella.core.constants import DEFAULT_OLLAMA_NUM_CTX
 from goodfella.rag.chunker import run_indexing_pipeline
 from goodfella.rag.db import get_client, get_collection
 from goodfella.knowledge.rules import sync_rules
@@ -89,6 +90,21 @@ def extract_chunk_text(content: Any) -> str:
                 parts.append(item.get("text", ""))
         return "".join(parts)
     return str(content) if content is not None else ""
+
+def warn_if_context_exceeded(messages: list) -> None:
+    """Avisa quando o prompt estimado excede a janela de contexto do Ollama (o excedente seria cortado em silêncio)."""
+    config = load_config()
+    if str(config.get("provider", "Ollama")).lower() != "ollama":
+        return
+    num_ctx = config.get("ollama_num_ctx", DEFAULT_OLLAMA_NUM_CTX)
+    approx_tokens = sum(len(extract_chunk_text(m.content)) for m in messages) // 4
+    if approx_tokens > num_ctx:
+        console.print(
+            f"[warning]⚠️  O prompt tem ~{approx_tokens} tokens, acima da janela de contexto configurada "
+            f"({num_ctx}). O modelo local pode ignorar parte do conteúdo. "
+            "Aumente 'ollama_num_ctx' em ~/.goodfella_config, revise menos arquivos ou use um provedor em nuvem.[/warning]"
+        )
+
 
 def print_welcome():
     config = load_config()
@@ -238,6 +254,7 @@ def main() -> None:
             messages.extend(history)
             messages.append(HumanMessage(content=user_input))
             
+            warn_if_context_exceeded(messages)
             console.print("\n[bold magenta]❖[/bold magenta] ", end="")
             full_response = ""
             

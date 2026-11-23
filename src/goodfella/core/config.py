@@ -6,10 +6,13 @@ import json
 from pathlib import Path
 from typing import Any, Dict
 
+from goodfella.core.constants import DEFAULT_OLLAMA_NUM_CTX
+
 CONFIG_FILE_NAME = ".goodfella_config"
 
 DEFAULT_CONFIG = {
     "provider": "Ollama",
+    "ollama_num_ctx": DEFAULT_OLLAMA_NUM_CTX,
     "models": {
         "ollama": "qwen2.5-coder:1.5b",
         "openai": "gpt-4o",

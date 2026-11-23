@@ -82,3 +82,33 @@ class TestGlobalRulesDir:
         assert get_config_path() not in rules_dir.parents
         rules_dir.mkdir(parents=True, exist_ok=True)
         assert rules_dir.is_dir()
+
+
+class TestOllamaContextWindow:
+    """Regressão: o Ollama deve receber num_ctx explícito."""
+
+    def test_ollama_receives_default_num_ctx(self, tmp_path, monkeypatch):
+        from goodfella.llm.factory import get_llm
+        monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path)
+        llm = get_llm()
+        assert llm.num_ctx == 8192
+
+    def test_ollama_uses_configured_num_ctx(self, tmp_path, monkeypatch):
+        from goodfella.llm.factory import get_llm
+        from goodfella.core.config import save_config, DEFAULT_CONFIG
+        monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path)
+        save_config({**DEFAULT_CONFIG, "ollama_num_ctx": 16384})
+        assert get_llm().num_ctx == 16384
+
+    def test_warns_when_prompt_exceeds_context(self, tmp_path, monkeypatch):
+        from unittest.mock import MagicMock
+        from goodfella.cli.app import warn_if_context_exceeded
+        from goodfella.cli.ui import console
+        monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path)
+        msg = MagicMock(content="x" * 100_000)
+        with patch.object(console, "print") as mock_print:
+            warn_if_context_exceeded([msg])
+        assert mock_print.called
+        with patch.object(console, "print") as mock_print:
+            warn_if_context_exceeded([MagicMock(content="curto")])
+        assert not mock_print.called
