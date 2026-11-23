@@ -7,7 +7,7 @@ import os
 from pathlib import Path
 from typing import Any, Dict
 
-from goodfella.core.constants import DEFAULT_OLLAMA_NUM_CTX, MAX_INDEXED_FILES
+from goodfella.core.constants import DEFAULT_EMBEDDING_MODEL, DEFAULT_OLLAMA_NUM_CTX, MAX_INDEXED_FILES
 
 CONFIG_FILE_NAME = ".goodfella_config"
 
@@ -15,6 +15,13 @@ DEFAULT_CONFIG = {
     "provider": "Ollama",
     "ollama_num_ctx": DEFAULT_OLLAMA_NUM_CTX,
     "max_index_files": MAX_INDEXED_FILES,
+    # Embeddings do RAG. "default" = modelo ONNX embutido do Chroma (baixado na 1ª execução);
+    # "ollama" = 100% local via Ollama (requer `ollama pull <model>`).
+    "embedding": {
+        "provider": "default",
+        "model": DEFAULT_EMBEDDING_MODEL,
+        "url": "http://localhost:11434",
+    },
     "models": {
         "ollama": "qwen2.5-coder:1.5b",
         "openai": "gpt-4o",
@@ -82,8 +89,8 @@ def load_config() -> Dict[str, Any]:
             merged_config = DEFAULT_CONFIG.copy()
             merged_config.update(user_config)
             
-            # Merge profundo dos sub-dicionários (models e api_keys)
-            for sub_key in ["models", "api_keys"]:
+            # Merge profundo dos sub-dicionários (models, api_keys e embedding)
+            for sub_key in ["models", "api_keys", "embedding"]:
                 if sub_key in user_config and isinstance(user_config[sub_key], dict):
                     merged_sub = DEFAULT_CONFIG[sub_key].copy()
                     merged_sub.update(user_config[sub_key])

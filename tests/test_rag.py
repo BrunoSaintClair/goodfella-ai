@@ -219,3 +219,32 @@ class TestWorkspaceSafety:
         monkeypatch.chdir(proj)
         with pytest.raises(WorkspaceTooLargeError):
             sync_workspace(proj)
+
+
+class TestEmbeddingConfig:
+    def _cfg(self, tmp_path, monkeypatch, embedding):
+        from goodfella.core.config import save_config, DEFAULT_CONFIG
+        monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path)
+        save_config({**DEFAULT_CONFIG, "embedding": embedding})
+
+    def test_default_keeps_legacy_collection(self, tmp_path, monkeypatch):
+        from goodfella.rag.db import get_collection_name, get_embedding_function
+        monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path)
+        assert get_collection_name() == "goodfella_codebase"
+        assert get_embedding_function() is None
+
+    def test_ollama_embedding_uses_separate_collection(self, tmp_path, monkeypatch):
+        from goodfella.rag.db import get_collection_name, get_embedding_function
+        self._cfg(tmp_path, monkeypatch, {"provider": "ollama", "model": "nomic-embed-text:latest"})
+        name = get_collection_name()
+        assert name != "goodfella_codebase"
+        assert ":" not in name and 3 <= len(name) <= 63
+        ef = get_embedding_function()
+        assert ef is not None
+        assert ef.name() == "ollama"
+
+    def test_partial_embedding_config_is_merged_with_defaults(self, tmp_path, monkeypatch):
+        from goodfella.rag.db import get_embedding_settings
+        self._cfg(tmp_path, monkeypatch, {"provider": "ollama"})
+        s = get_embedding_settings()
+        assert s["model"] == "nomic-embed-text" and s["url"].startswith("http")

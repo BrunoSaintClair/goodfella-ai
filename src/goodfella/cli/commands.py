@@ -15,7 +15,7 @@ import time
 from goodfella.cli.ui import console, show_spinner, show_timer_spinner
 from goodfella.core.config import load_config, save_config, get_api_key, get_global_rules_dir, DEFAULT_CONFIG
 from goodfella.core.env import init_environment, GOODFELLA_DIR
-from goodfella.rag.db import get_client, get_collection
+from goodfella.rag.db import get_client, get_collection, get_collection_name, get_embedding_settings
 from goodfella.rag.chunker import run_indexing_pipeline
 from goodfella.rag.sync import WorkspaceTooLargeError
 from goodfella.knowledge.rules import sync_rules, get_rules_directories
@@ -216,6 +216,10 @@ def handle_status() -> None:
         key_status = "[success]Configurada[/success]" if has_key else "[danger]Não Configurada[/danger]"
         console.print(f"[info]API Key ({provider}):[/info] {key_status}")
     
+    embedding = get_embedding_settings()
+    embedding_label = "padrão do Chroma (ONNX embutido)" if embedding["provider"] != "ollama" else f"Ollama ({embedding['model']})"
+    console.print(f"[info]Embeddings:[/info] {embedding_label}")
+
     try:
         client = get_client()
         col = get_collection(client)
@@ -250,7 +254,7 @@ def handle_rebuild() -> None:
         try:
             client = get_client()
             try:
-                client.delete_collection("goodfella_codebase")
+                client.delete_collection(get_collection_name())
             except Exception:
                 pass
             

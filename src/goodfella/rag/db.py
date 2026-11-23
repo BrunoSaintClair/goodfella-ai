@@ -2,10 +2,13 @@
 Configuração do banco de dados vetorial embutido (ChromaDB).
 """
 
+import re
 from pathlib import Path
+from typing import Optional
 import chromadb
 from chromadb.config import Settings
 
+from goodfella.core.config import load_config, DEFAULT_CONFIG
 from goodfella.core.env import GOODFELLA_DIR
 
 def get_db_path() -> Path:
@@ -30,11 +33,50 @@ def get_client() -> chromadb.PersistentClient:
     )
     return client
 
-def get_collection(client: chromadb.PersistentClient, collection_name: str = "goodfella_codebase"):
+BASE_COLLECTION_NAME = "goodfella_codebase"
+
+def get_embedding_settings() -> dict:
+    """Configuração de embeddings ativa (provider/model/url), com padrões seguros."""
+    cfg = load_config().get("embedding")
+    cfg = cfg if isinstance(cfg, dict) else {}
+    defaults = DEFAULT_CONFIG["embedding"]
+    return {
+        "provider": str(cfg.get("provider") or defaults["provider"]).lower(),
+        "model": str(cfg.get("model") or defaults["model"]),
+        "url": str(cfg.get("url") or defaults["url"]),
+    }
+
+def get_collection_name() -> str:
+    """
+    Nome da coleção ativa. Embeddings diferentes geram vetores incompatíveis
+    (dimensões distintas), então cada configuração usa a sua própria coleção.
+    """
+    settings = get_embedding_settings()
+    if settings["provider"] == "ollama":
+        safe_model = re.sub(r"[^A-Za-z0-9._-]", "-", settings["model"])[:30]
+        return f"{BASE_COLLECTION_NAME}__ollama_{safe_model}"
+    return BASE_COLLECTION_NAME
+
+def get_embedding_function():
+    """
+    Retorna a função de embedding configurada, ou None para usar o padrão do Chroma.
+    """
+    settings = get_embedding_settings()
+    if settings["provider"] == "ollama":
+        from chromadb.utils.embedding_functions import OllamaEmbeddingFunction
+        return OllamaEmbeddingFunction(url=settings["url"], model_name=settings["model"])
+    return None
+
+def get_collection(client: chromadb.PersistentClient, collection_name: Optional[str] = None):
     """
     Retorna a coleção principal de vetores ou cria uma nova se não existir.
     """
+    kwargs = {}
+    embedding_function = get_embedding_function()
+    if embedding_function is not None:
+        kwargs["embedding_function"] = embedding_function
     return client.get_or_create_collection(
-        name=collection_name,
-        metadata={"hnsw:space": "cosine"} # Usa similaridade de cosseno, melhor para texto/código
+        name=collection_name or get_collection_name(),
+        metadata={"hnsw:space": "cosine"},  # Usa similaridade de cosseno, melhor para texto/código
+        **kwargs,
     )
