@@ -2,7 +2,9 @@
 Módulo responsável pelos comandos utilitários da CLI.
 """
 
+import os
 import re
+import shlex
 import shutil
 import questionary
 from rich.prompt import Prompt, Confirm
@@ -242,6 +244,12 @@ def handle_refresh() -> None:
     except WorkspaceTooLargeError as e:
         console.print(f"[danger]Sincronização abortada:[/danger] {e}\n")
         return
+    except Exception as e:
+        # Ex: Ollama de embeddings fora do ar. Não pode derrubar a CLI.
+        get_logger().error("Falha no /refresh: %s", e, exc_info=True)
+        console.print(f"[danger]Não foi possível sincronizar a base vetorial:[/danger] {e}")
+        console.print("[info]Se usa embeddings via Ollama, verifique se o servidor está rodando e o modelo foi baixado. Detalhes em .goodfella/goodfella.log[/info]\n")
+        return
     console.print("[success]Sincronização concluída![/success]\n")
 
 def handle_rebuild() -> None:
@@ -350,10 +358,6 @@ def handle_review(cmd: str) -> Tuple[Optional[str], Optional[str]]:
     if not code_blocks:
         return None, None
     
-    # Busca regras relevantes no RAG usando sinais semânticos do código
-    client = get_client()
-    col = get_collection(client)
-    
     # Gera 1 query semântica por arquivo (nomes de classes, funções, imports)
     queries = []
     for filename, content in raw_contents.items():
@@ -365,6 +369,9 @@ def handle_review(cmd: str) -> Tuple[Optional[str], Optional[str]]:
         
     try:
         with show_timer_spinner("Buscando regras no Banco Vetorial...") as renderable:
+            # Busca regras relevantes no RAG usando sinais semânticos do código.
+            # Abrir o banco fica dentro do try: se falhar, o review segue sem regras.
+            col = get_collection(get_client())
             results = col.query(
                 query_texts=queries,
                 n_results=5,
@@ -392,18 +399,51 @@ def handle_review(cmd: str) -> Tuple[Optional[str], Optional[str]]:
         console.print(f"[warning]Aviso: Falha ao buscar regras no RAG: {e}[/warning]")
         rules_context = "Nenhuma regra disponível."
     
+    # Só os arquivos efetivamente lidos entram no escopo: citar um arquivo ausente
+    # no prompt estrito induziria o modelo a alucinar sobre um código que não recebeu.
+    reviewed_files = list(raw_contents.keys())
+
     # Monta o prompt usando a função compartilhada (modo estrito: só arquivos selecionados)
     system_prompt = build_review_prompt(
         code_blocks=code_blocks,
         rules_context=rules_context,
-        file_names=files_to_review,
+        file_names=reviewed_files,
         is_deep=False
     )
-    
-    user_message = f"/review {', '.join(files_to_review)}"
+
+    user_message = f"/review {', '.join(reviewed_files)}"
     
     return user_message, system_prompt
 
+
+def get_editor_commands() -> List[List[str]]:
+    """
+    Lista os editores candidatos, em ordem de preferência, como argv prontos para o subprocess.
+
+    - $VISUAL/$EDITOR podem conter argumentos (ex: "code --wait"), então são quebrados com shlex.
+    - O executável é resolvido no PATH com shutil.which, o que também encontra wrappers .cmd/.bat
+      no Windows (ex: code.cmd), que o subprocess não acha sozinho.
+    - No Windows, onde nano/vim/vi raramente existem, o notepad é o fallback.
+    """
+    is_windows = os.name == "nt"
+    raw_candidates = [os.environ.get("VISUAL"), os.environ.get("EDITOR")]
+    raw_candidates += ["notepad"] if is_windows else ["nano", "vim", "vi"]
+
+    commands: List[List[str]] = []
+    for raw in raw_candidates:
+        if not raw or not raw.strip():
+            continue
+        try:
+            # posix=False preserva barras invertidas de caminhos do Windows; as aspas são removidas depois
+            argv = [part.strip('"') for part in shlex.split(raw, posix=not is_windows)]
+        except ValueError:
+            continue
+        if not argv:
+            continue
+        executable = shutil.which(argv[0])
+        if executable and [executable, *argv[1:]] not in commands:
+            commands.append([executable, *argv[1:]])
+    return commands
 
 def handle_rule_add() -> None:
     """
@@ -412,10 +452,9 @@ def handle_rule_add() -> None:
     (digitação manual ou importação de arquivo .md) e sincroniza
     a base de regras no ChromaDB.
     """
-    import os
     import tempfile
     import subprocess
-    
+
     console.print("\n[bold magenta]=== Adicionar Regra / Anti-pattern ===[/bold magenta]")
     
     # 1. Escopo
@@ -481,9 +520,8 @@ def handle_rule_add() -> None:
             "Insira exemplos de código correto e incorreto...\n"
         )
         
-        editors = [os.environ.get('EDITOR'), 'nano', 'vim', 'vi']
-        editors = [e for e in editors if e]
-        
+        editors = get_editor_commands()
+
         with tempfile.NamedTemporaryFile(suffix=".md", mode='w', delete=False, encoding='utf-8') as tf:
             tf.write(initial_content)
             tf_path = tf.name
@@ -491,14 +529,15 @@ def handle_rule_add() -> None:
         success = False
         for editor in editors:
             try:
-                subprocess.call([editor, tf_path])
+                subprocess.call([*editor, tf_path])
                 success = True
                 break
-            except FileNotFoundError:
+            except OSError:
                 continue
-                
+
         if not success:
-            console.print("[danger]Nenhum editor de texto encontrado (nano, vim, vi).[/danger]")
+            fallback_names = "notepad" if os.name == "nt" else "nano, vim, vi"
+            console.print(f"[danger]Nenhum editor de texto encontrado ($VISUAL, $EDITOR, {fallback_names}).[/danger]")
             console.print("[info]Configure a variável de ambiente $EDITOR ou use a opção de importação de arquivo.[/info]\n")
             try:
                 os.unlink(tf_path)

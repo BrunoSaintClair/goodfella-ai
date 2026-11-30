@@ -282,11 +282,12 @@ class TestHandleRuleAddInteractive:
         res = col.query(query_texts=["eval código anti eval"], n_results=1, where={"is_rule": True})
         assert "Anti Eval" in res["documents"][0][0]
 
+    @patch("goodfella.cli.commands.get_editor_commands", return_value=[["/usr/bin/fake-editor", "--wait"]])
     @patch("subprocess.call")
     @patch("goodfella.cli.commands.questionary.select")
     @patch("goodfella.cli.commands.Prompt.ask")
     def test_handle_rule_add_editor_success(
-        self, mock_prompt_ask, mock_questionary_select, mock_subprocess_call, tmp_path: Path, monkeypatch
+        self, mock_prompt_ask, mock_questionary_select, mock_subprocess_call, mock_editors, tmp_path: Path, monkeypatch
     ):
         """Teste 4.1: Edição manual via editor de texto com alteração bem-sucedida."""
         monkeypatch.chdir(tmp_path)
@@ -305,7 +306,9 @@ class TestHandleRuleAddInteractive:
         mock_prompt_ask.return_value = "evitar_side_effects.md"
 
         def fake_editor(cmd):
-            tf_path = Path(cmd[1])
+            # Os argumentos do $EDITOR vêm antes do arquivo temporário, que é sempre o último
+            assert cmd[:2] == ["/usr/bin/fake-editor", "--wait"]
+            tf_path = Path(cmd[-1])
             tf_path.write_text(
                 "# Evitar Side Effects\n"
                 "Funções de consulta não devem alterar o estado de entidades do domínio (CQS).\n",

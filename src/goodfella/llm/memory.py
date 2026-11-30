@@ -32,8 +32,15 @@ def load_history(workspace_dir: Path = None) -> List[BaseMessage]:
     try:
         with open(history_path, "r", encoding="utf-8") as f:
             data = json.load(f)
-            
+
+        if not isinstance(data, list):
+            # JSON válido, mas no formato errado (ex: {}): tratado como histórico ilegível
+            get_logger().warning("Histórico de chat em formato inválido (%s): esperado uma lista.", history_path)
+            return messages
+
         for msg in data:
+            if not isinstance(msg, dict):
+                continue
             if msg.get("role") == "user":
                 messages.append(HumanMessage(content=msg.get("content", "")))
             elif msg.get("role") == "ai":
@@ -71,8 +78,11 @@ def save_message(role: str, content: str, workspace_dir: Path = None) -> None:
         try:
             with open(history_path, "r", encoding="utf-8") as f:
                 data = json.load(f)
-        except (json.JSONDecodeError, IOError) as e:
+            if not isinstance(data, list):
+                raise ValueError(f"esperado uma lista, encontrado {type(data).__name__}")
+        except (json.JSONDecodeError, IOError, ValueError) as e:
             # O histórico corrompido será sobrescrito: preserva uma cópia para recuperação manual
+            data = []
             get_logger().warning("Histórico corrompido (%s), recomeçando do zero: %s", history_path, e)
             try:
                 history_path.replace(history_path.with_suffix(".json.corrupt"))

@@ -2,6 +2,7 @@
 Gerenciamento de configuração global do projeto Goodfella.
 """
 
+import copy
 import json
 import os
 from pathlib import Path
@@ -65,6 +66,16 @@ def get_api_key(config: Dict[str, Any], provider: str) -> str:
             return value
     return str((config.get("api_keys") or {}).get(provider, "") or "")
 
+def get_ollama_num_ctx(config: Dict[str, Any]) -> int:
+    """
+    Janela de contexto do Ollama validada: valores ausentes, não inteiros ou
+    não positivos caem no padrão em vez de quebrar quem os consome.
+    """
+    num_ctx = config.get("ollama_num_ctx", DEFAULT_OLLAMA_NUM_CTX)
+    if not isinstance(num_ctx, int) or isinstance(num_ctx, bool) or num_ctx <= 0:
+        return DEFAULT_OLLAMA_NUM_CTX
+    return num_ctx
+
 def get_config_path() -> Path:
     """
     Retorna o caminho absoluto do arquivo de configuração global.
@@ -79,27 +90,27 @@ def load_config() -> Dict[str, Any]:
     config_path = get_config_path()
     
     if not config_path.exists():
-        return DEFAULT_CONFIG.copy()
+        return copy.deepcopy(DEFAULT_CONFIG)
         
     try:
         with open(config_path, "r", encoding="utf-8") as f:
             user_config = json.load(f)
             
             # Merge simples para garantir chaves padrão
-            merged_config = DEFAULT_CONFIG.copy()
+            merged_config = copy.deepcopy(DEFAULT_CONFIG)
             merged_config.update(user_config)
             
             # Merge profundo dos sub-dicionários (models, api_keys e embedding)
             for sub_key in ["models", "api_keys", "embedding"]:
                 if sub_key in user_config and isinstance(user_config[sub_key], dict):
-                    merged_sub = DEFAULT_CONFIG[sub_key].copy()
+                    merged_sub = copy.deepcopy(DEFAULT_CONFIG[sub_key])
                     merged_sub.update(user_config[sub_key])
                     merged_config[sub_key] = merged_sub
                 
             return merged_config
     except (json.JSONDecodeError, IOError):
         # Em caso de falha de leitura ou JSON corrompido, evita quebrar a aplicação
-        return DEFAULT_CONFIG.copy()
+        return copy.deepcopy(DEFAULT_CONFIG)
 
 def save_config(config: Dict[str, Any]) -> None:
     """

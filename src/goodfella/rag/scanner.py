@@ -8,7 +8,7 @@ from typing import List, Union
 
 from pathspec import GitIgnoreSpec
 
-from goodfella.core.constants import IGNORED_DIRS, SUPPORTED_EXTENSIONS
+from goodfella.core.constants import IGNORED_DIRS, IGNORED_DIR_SUFFIXES, SUPPORTED_EXTENSIONS
 
 def load_gitignore_spec(workspace_dir: Path) -> GitIgnoreSpec:
     """
@@ -32,13 +32,14 @@ def is_ignored(path: Path, workspace_dir: Path, gitignore_spec: GitIgnoreSpec) -
     rel_path = path.relative_to(workspace_dir)
 
     # 1. Bloqueia imediatamente diretórios críticos da constante (ex: .git, node_modules)
+    #    Pastas *.egg-info têm o nome do pacote como prefixo (ex: goodfella.egg-info), então são checadas pelo sufixo.
     for part in rel_path.parts:
-        if part in IGNORED_DIRS:
+        if part in IGNORED_DIRS or part.endswith(IGNORED_DIR_SUFFIXES):
             return True
 
-    # 2. Se for arquivo, checar se a extensão é suportada.
+    # 2. Se for arquivo, checar se a extensão é suportada (sem diferenciar maiúsculas: Foo.PY é Python).
     is_file = path.is_file()
-    if is_file and path.suffix not in SUPPORTED_EXTENSIONS:
+    if is_file and path.suffix.lower() not in SUPPORTED_EXTENSIONS:
         return True
 
     # 3. Match contra o .gitignore (diretórios recebem "/" final, como no git)
