@@ -2,13 +2,58 @@
 Mecanismo de sincronização do RAG.
 """
 
+import json
 from pathlib import Path
 from typing import List, Dict, Union
 
-from goodfella.core.config import load_config
-from goodfella.core.constants import MAX_INDEXED_FILES
+from goodfella.core.config import load_config, get_max_index_files
+from goodfella.core.env import GOODFELLA_DIR
+from goodfella.core.logs import get_logger
 from goodfella.rag.db import get_client, get_collection
 from goodfella.rag.scanner import scan_workspace
+
+MTIME_TOLERANCE_SECONDS = 1e-3
+
+# Arquivos vazios ou não-UTF-8 nunca geram vetores. Sem registrá-los, cada sync os trataria
+# como novos e os releria do disco; aqui fica o mtime com que foram vistos pela última vez.
+SKIPPED_FILES_NAME = "skipped_files.json"
+
+def resolve_workspace_dir(workspace_dir: Union[Path, str, None]) -> Path:
+    """Normaliza o workspace para caminho absoluto (None = diretório atual)."""
+    return Path.cwd() if workspace_dir is None else Path(workspace_dir).absolute()
+
+def mtime_changed(current: float, previous: float) -> bool:
+    """
+    Diferença em qualquer direção (não só ">"): restaurar backup, extrair tar ou `cp -p`
+    mudam o conteúdo com mtime mais antigo. A tolerância compensa o arredondamento
+    do float pelo Chroma (~1e-7 s), que senão reindexaria arquivos intactos a cada sync.
+    """
+    return abs(current - previous) > MTIME_TOLERANCE_SECONDS
+
+def get_skipped_files_path(workspace_dir: Path) -> Path:
+    return workspace_dir / GOODFELLA_DIR / SKIPPED_FILES_NAME
+
+def load_skipped_files(workspace_dir: Path) -> Dict[str, float]:
+    """Carrega o registro de arquivos sem conteúdo indexável (caminho absoluto -> mtime)."""
+    path = get_skipped_files_path(workspace_dir)
+    if not path.is_file():
+        return {}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (ValueError, OSError) as e:
+        get_logger().warning("Registro de arquivos ignorados ilegível (%s): %s", path, e)
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    return {str(k): float(v) for k, v in data.items() if isinstance(v, (int, float)) and not isinstance(v, bool)}
+
+def save_skipped_files(workspace_dir: Path, skipped: Dict[str, float]) -> None:
+    path = get_skipped_files_path(workspace_dir)
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(skipped, indent=2, ensure_ascii=False), encoding="utf-8")
+    except OSError as e:
+        get_logger().warning("Não foi possível gravar o registro de arquivos ignorados (%s): %s", path, e)
 
 class WorkspaceTooLargeError(Exception):
     """O projeto tem mais arquivos indexáveis do que o limite permitido."""
@@ -46,21 +91,16 @@ def sync_workspace(workspace_dir: Union[Path, str] = None) -> List[Path]:
     Remove documentos deletados ou desatualizados e retorna a lista de arquivos 
     que precisam ser indexados/reindexados.
     """
-    if workspace_dir is None:
-        workspace_dir = Path.cwd()
-    elif isinstance(workspace_dir, str):
-        workspace_dir = Path(workspace_dir)
+    workspace_dir = resolve_workspace_dir(workspace_dir)
         
     # 1. Escaneia a árvore física atual validada (antes de tocar no banco)
     valid_files_paths = scan_workspace(workspace_dir)
 
-    limit = load_config().get("max_index_files", MAX_INDEXED_FILES)
-    if not isinstance(limit, int) or isinstance(limit, bool) or limit <= 0:
-        limit = MAX_INDEXED_FILES
+    limit = get_max_index_files(load_config())
     if len(valid_files_paths) > limit:
         raise WorkspaceTooLargeError(len(valid_files_paths), limit)
 
-    client = get_client()
+    client = get_client(workspace_dir)
     collection = get_collection(client)
     
     current_files = {}
@@ -73,6 +113,13 @@ def sync_workspace(workspace_dir: Union[Path, str] = None) -> List[Path]:
             
     # 2. Resgata o mapa de arquivos que já existem no ChromaDB
     indexed_files = get_indexed_files_mtime(collection)
+
+    # Arquivos já vistos sem conteúdo indexável; descarta os que sumiram do disco
+    skipped_files = load_skipped_files(workspace_dir)
+    pruned = {p: m for p, m in skipped_files.items() if p in current_files}
+    if len(pruned) != len(skipped_files):
+        save_skipped_files(workspace_dir, pruned)
+    skipped_files = pruned
     
     # 3. Faz a diferença (Diff)
     current_paths_set = set(current_files.keys())
@@ -85,12 +132,15 @@ def sync_workspace(workspace_dir: Union[Path, str] = None) -> List[Path]:
     
     for file_path, current_mtime in current_files.items():
         if file_path not in indexed_files:
+            # Vazio/não-UTF-8 e inalterado desde a última tentativa: não há o que indexar
+            if file_path in skipped_files and not mtime_changed(current_mtime, skipped_files[file_path]):
+                continue
             # Arquivo novo
             files_to_index.append(Path(file_path))
         else:
             # Arquivo existente. Modificou?
             indexed_mtime = indexed_files[file_path]
-            if current_mtime > indexed_mtime:
+            if mtime_changed(current_mtime, indexed_mtime):
                 # Foi atualizado. Marca para reindexar e marca o velho para ser apagado.
                 files_to_index.append(Path(file_path))
                 orphan_files.add(file_path)
@@ -98,12 +148,19 @@ def sync_workspace(workspace_dir: Union[Path, str] = None) -> List[Path]:
     # 4. Remove vetores obsoletos ou órfãos do ChromaDB
     if orphan_files:
         orphan_list = list(orphan_files)
-        # Apaga em lotes usando query no metadado para não estourar a RAM do Chroma
+        # Apaga em lotes para não estourar a RAM do Chroma. Um .md pode ser ao mesmo tempo
+        # código do workspace e regra (ex: ~/.goodfella_rules dentro do workspace): só os
+        # chunks de código são removidos aqui; as regras são geridas por sync_rules.
         batch_size = 100
         for i in range(0, len(orphan_list), batch_size):
             batch = orphan_list[i:i + batch_size]
-            collection.delete(
-                where={"file_path": {"$in": batch}}
-            )
+            found = collection.get(where={"file_path": {"$in": batch}}, include=["metadatas"])
+            code_ids = [
+                chunk_id
+                for chunk_id, meta in zip(found.get("ids") or [], found.get("metadatas") or [])
+                if not (meta or {}).get("is_rule")
+            ]
+            if code_ids:
+                collection.delete(ids=code_ids)
             
     return files_to_index

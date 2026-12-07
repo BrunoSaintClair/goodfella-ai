@@ -2,6 +2,7 @@
 Gerenciamento de configuração global do projeto Goodfella.
 """
 
+import copy
 import json
 import os
 from pathlib import Path
@@ -65,6 +66,20 @@ def get_api_key(config: Dict[str, Any], provider: str) -> str:
             return value
     return str((config.get("api_keys") or {}).get(provider, "") or "")
 
+def _positive_int(value: Any, default: int) -> int:
+    """Retorna `value` se for um inteiro positivo (bool não conta), senão `default`."""
+    if isinstance(value, int) and not isinstance(value, bool) and value > 0:
+        return value
+    return default
+
+def get_ollama_num_ctx(config: Dict[str, Any]) -> int:
+    """Janela de contexto do Ollama, validada (mesmo valor usado pela fábrica e pelos avisos)."""
+    return _positive_int(config.get("ollama_num_ctx"), DEFAULT_OLLAMA_NUM_CTX)
+
+def get_max_index_files(config: Dict[str, Any]) -> int:
+    """Limite de arquivos indexáveis/enviados ao LLM, validado."""
+    return _positive_int(config.get("max_index_files"), MAX_INDEXED_FILES)
+
 def get_config_path() -> Path:
     """
     Retorna o caminho absoluto do arquivo de configuração global.
@@ -79,27 +94,39 @@ def load_config() -> Dict[str, Any]:
     config_path = get_config_path()
     
     if not config_path.exists():
-        return DEFAULT_CONFIG.copy()
+        return copy.deepcopy(DEFAULT_CONFIG)
         
     try:
         with open(config_path, "r", encoding="utf-8") as f:
             user_config = json.load(f)
             
             # Merge simples para garantir chaves padrão
-            merged_config = DEFAULT_CONFIG.copy()
+            # deepcopy: sub-dicionários retornados não podem ser os do DEFAULT_CONFIG,
+            # senão alterações do chamador (ex: /setup) poluem o padrão global
+            merged_config = copy.deepcopy(DEFAULT_CONFIG)
+            if not isinstance(user_config, dict):
+                return merged_config
             merged_config.update(user_config)
             
             # Merge profundo dos sub-dicionários (models, api_keys e embedding)
             for sub_key in ["models", "api_keys", "embedding"]:
                 if sub_key in user_config and isinstance(user_config[sub_key], dict):
-                    merged_sub = DEFAULT_CONFIG[sub_key].copy()
+                    merged_sub = copy.deepcopy(DEFAULT_CONFIG[sub_key])
                     merged_sub.update(user_config[sub_key])
                     merged_config[sub_key] = merged_sub
+                elif sub_key in user_config:
+                    # Valor inválido (não-dict): volta ao padrão para não quebrar quem faz config[sub_key].get(...)
+                    merged_config[sub_key] = copy.deepcopy(DEFAULT_CONFIG[sub_key])
+
+            # provider precisa ser string não vazia: o código faz config["provider"].lower()
+            provider = merged_config.get("provider")
+            if not isinstance(provider, str) or not provider.strip():
+                merged_config["provider"] = DEFAULT_CONFIG["provider"]
                 
             return merged_config
-    except (json.JSONDecodeError, IOError):
-        # Em caso de falha de leitura ou JSON corrompido, evita quebrar a aplicação
-        return DEFAULT_CONFIG.copy()
+    except (ValueError, OSError):
+        # JSON corrompido (JSONDecodeError), encoding inválido (UnicodeDecodeError) ou falha de leitura
+        return copy.deepcopy(DEFAULT_CONFIG)
 
 def save_config(config: Dict[str, Any]) -> None:
     """

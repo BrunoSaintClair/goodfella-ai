@@ -13,6 +13,9 @@ from goodfella.core.logs import get_logger
 
 
 MAX_HISTORY_MESSAGES = 20
+# Quantas mensagens o arquivo guarda (o resto é descartado ao salvar): mantém o JSON pequeno,
+# pois cada save_message relê e reescreve o arquivo inteiro
+MAX_STORED_HISTORY_MESSAGES = 200
 
 def get_history_path(workspace_dir: Path = None) -> Path:
     if workspace_dir is None:
@@ -32,13 +35,22 @@ def load_history(workspace_dir: Path = None) -> List[BaseMessage]:
     try:
         with open(history_path, "r", encoding="utf-8") as f:
             data = json.load(f)
+
+        if not isinstance(data, list):
+            raise ValueError(f"esperava uma lista de mensagens, encontrou {type(data).__name__}")
             
         for msg in data:
+            if not isinstance(msg, dict):
+                continue  # entrada inválida: ignora só ela, preserva o resto do histórico
+            content = msg.get("content", "")
+            if not isinstance(content, str):
+                content = "" if content is None else str(content)
             if msg.get("role") == "user":
-                messages.append(HumanMessage(content=msg.get("content", "")))
+                messages.append(HumanMessage(content=content))
             elif msg.get("role") == "ai":
-                messages.append(AIMessage(content=msg.get("content", "")))
-    except (json.JSONDecodeError, IOError) as e:
+                messages.append(AIMessage(content=content))
+    except (ValueError, OSError) as e:
+        # JSONDecodeError e UnicodeDecodeError são subclasses de ValueError
         get_logger().warning("Histórico de chat ilegível (%s): %s", history_path, e)
     
     if len(messages) > MAX_HISTORY_MESSAGES:
@@ -71,7 +83,10 @@ def save_message(role: str, content: str, workspace_dir: Path = None) -> None:
         try:
             with open(history_path, "r", encoding="utf-8") as f:
                 data = json.load(f)
-        except (json.JSONDecodeError, IOError) as e:
+            if not isinstance(data, list):
+                raise ValueError(f"esperava uma lista de mensagens, encontrou {type(data).__name__}")
+        except (ValueError, OSError) as e:
+            data = []
             # O histórico corrompido será sobrescrito: preserva uma cópia para recuperação manual
             get_logger().warning("Histórico corrompido (%s), recomeçando do zero: %s", history_path, e)
             try:
@@ -80,6 +95,10 @@ def save_message(role: str, content: str, workspace_dir: Path = None) -> None:
                 pass
             
     data.append({"role": role, "content": content})
+    data = data[-MAX_STORED_HISTORY_MESSAGES:]
     
-    with open(history_path, "w", encoding="utf-8") as f:
+    # Grava num temporário e substitui: uma interrupção no meio não corrompe o histórico
+    tmp_path = history_path.with_suffix(".json.tmp")
+    with open(tmp_path, "w", encoding="utf-8") as f:
         json.dump(data, f, indent=4, ensure_ascii=False)
+    tmp_path.replace(history_path)

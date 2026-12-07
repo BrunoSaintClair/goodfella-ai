@@ -9,6 +9,7 @@ no pyproject.toml, permitindo invocar o Goodfella diretamente via terminal:
 """
 
 
+import re
 import sys
 import time
 from rich.prompt import Confirm
@@ -33,9 +34,8 @@ from langchain_core.messages import SystemMessage, HumanMessage
 
 from goodfella.core.env import init_environment, unsafe_workspace_reason
 from goodfella.rag.sync import WorkspaceTooLargeError
-from goodfella.core.config import load_config
+from goodfella.core.config import load_config, get_ollama_num_ctx
 from goodfella.core.logs import get_logger
-from goodfella.core.constants import DEFAULT_OLLAMA_NUM_CTX
 from goodfella.rag.chunker import run_indexing_pipeline
 from goodfella.rag.db import get_client, get_collection
 from goodfella.knowledge.rules import sync_rules
@@ -94,12 +94,54 @@ def extract_chunk_text(content: Any) -> str:
         return "".join(parts)
     return str(content) if content is not None else ""
 
+def _http_status(error: BaseException) -> Optional[int]:
+    """Status HTTP exposto pelos SDKs (openai/anthropic: status_code; httpx: response.status_code)."""
+    candidates = (
+        getattr(error, "status_code", None),
+        getattr(getattr(error, "response", None), "status_code", None),
+        getattr(error, "code", None),
+    )
+    for value in candidates:
+        if isinstance(value, int) and not isinstance(value, bool) and 100 <= value <= 599:
+            return value
+    return None
+
+def classify_llm_error(error: BaseException) -> str:
+    """
+    Classifica a falha do provedor em: connection, auth, rate_limit, not_found ou unknown.
+    Prioriza dados estruturados (status HTTP, nome da classe); no texto, códigos só contam
+    como palavra inteira, para "4013 tokens" não virar erro 401.
+    """
+    status = _http_status(error)
+    if status == 401 or status == 403:
+        return "auth"
+    if status == 429:
+        return "rate_limit"
+    if status == 404:
+        return "not_found"
+
+    class_names = " ".join(cls.__name__.lower() for cls in type(error).__mro__)
+    message = str(error).lower()
+    text = f"{class_names} {message}"
+
+    if isinstance(error, ConnectionError) or re.search(
+        r"connecterror|apiconnectionerror|connection refused|errno 111|failed to establish a new connection", text
+    ):
+        return "connection"
+    if re.search(r"authenticationerror|permissiondeniederror|\bunauthorized\b|\b401\b|invalid api key|invalid x-api-key", text):
+        return "auth"
+    if re.search(r"ratelimiterror|resourceexhausted|\btoo many requests\b|\b429\b|\bquota\b", text):
+        return "rate_limit"
+    if re.search(r"notfounderror|\b404\b|model\b.*\bnot found|not found.*\bmodel\b", text):
+        return "not_found"
+    return "unknown"
+
 def warn_if_context_exceeded(messages: list) -> None:
     """Avisa quando o prompt estimado excede a janela de contexto do Ollama (o excedente seria cortado em silêncio)."""
     config = load_config()
     if str(config.get("provider", "Ollama")).lower() != "ollama":
         return
-    num_ctx = config.get("ollama_num_ctx", DEFAULT_OLLAMA_NUM_CTX)
+    num_ctx = get_ollama_num_ctx(config)  # mesmo valor (validado) que get_llm() envia ao Ollama
     approx_tokens = sum(len(extract_chunk_text(m.content)) for m in messages) // 4
     if approx_tokens > num_ctx:
         console.print(
@@ -148,6 +190,8 @@ def main() -> None:
                 run_indexing_pipeline()
         except WorkspaceTooLargeError as e:
             console.print(f"\n[warning]Indexação ignorada: {e}[/warning]")
+        except KeyboardInterrupt:
+            console.print("\n[warning]Sincronização interrompida. O chat segue sem contexto atualizado.[/warning]")
         except Exception as e:
             get_logger().error("Falha ao sincronizar a base vetorial: %s", e, exc_info=True)
             console.print(f"\n[warning]Não foi possível sincronizar a base vetorial: {e}[/warning]")
@@ -173,180 +217,193 @@ def main() -> None:
             if not user_input.strip():
                 continue
                 
-            raw_input = user_input.strip()
-            # Apenas o roteamento ignora maiúsculas; argumentos (ex: nomes de arquivo) preservam o case.
-            cmd = raw_input.lower()
-            if cmd.startswith("/"):
-                if cmd in ["/exit", "/quit"]:
-                    break
-                elif cmd == "/clear":
-                    console.clear()
-                    print_welcome()
-                    continue
-                elif cmd == "/reset":
-                    clear_history()
-                    console.print("[info]Histórico apagado.[/info]\n")
-                    continue
-                elif cmd == "/setup":
-                    handle_setup()
+            try:
+                raw_input = user_input.strip()
+                # Apenas o roteamento ignora maiúsculas; argumentos (ex: nomes de arquivo) preservam o case.
+                cmd = raw_input.lower()
+                if cmd.startswith("/"):
+                    if cmd in ["/exit", "/quit"]:
+                        break
+                    elif cmd == "/clear":
+                        console.clear()
+                        print_welcome()
+                        continue
+                    elif cmd == "/reset":
+                        clear_history()
+                        console.print("[info]Histórico apagado.[/info]\n")
+                        continue
+                    elif cmd == "/setup":
+                        handle_setup()
+                        try:
+                            llm = get_llm()
+                            console.print("[success]Provedor LLM atualizado com sucesso.[/success]\n")
+                        except ValueError as e:
+                            console.print(f"[warning]Aviso: {e}[/warning]\n")
+                        continue
+                    elif cmd == "/status":
+                        handle_status()
+                        continue
+                    elif cmd == "/refresh":
+                        handle_refresh()
+                        continue
+                    elif cmd == "/rebuild":
+                        handle_rebuild()
+                        continue
+                    elif cmd == "/help":
+                        handle_help()
+                        continue
+                    elif cmd == "/rule add" or cmd.startswith("/rule add "):
+                        handle_rule_add()
+                        continue
+                    elif not (cmd == "/review" or cmd.startswith("/review ") or cmd == "/deep-review" or cmd.startswith("/deep-review ")):
+                        console.print("[warning]Comando não reconhecido. Use /help para ver a lista de comandos possíveis.[/warning]\n")
+                        continue
+                
+                if not llm:
                     try:
                         llm = get_llm()
-                        console.print("[success]Provedor LLM atualizado com sucesso.[/success]\n")
                     except ValueError as e:
-                        console.print(f"[warning]Aviso: {e}[/warning]\n")
-                    continue
-                elif cmd == "/status":
-                    handle_status()
-                    continue
-                elif cmd == "/refresh":
-                    handle_refresh()
-                    continue
-                elif cmd == "/rebuild":
-                    handle_rebuild()
-                    continue
-                elif cmd == "/help":
-                    handle_help()
-                    continue
-                elif cmd == "/rule add" or cmd.startswith("/rule add "):
-                    handle_rule_add()
-                    continue
-                elif not (cmd == "/review" or cmd.startswith("/review ") or cmd == "/deep-review" or cmd.startswith("/deep-review ")):
-                    console.print("[warning]Comando não reconhecido. Use /help para ver a lista de comandos possíveis.[/warning]\n")
-                    continue
-                
-            if not llm:
-                try:
-                    llm = get_llm()
-                except ValueError as e:
-                    console.print(f"\n[danger]Configuração Incompleta: {e}[/danger]")
-                    console.print("[info]Dica: Use o comando /setup para configurar seu provedor.[/info]\n")
-                    continue
+                        console.print(f"\n[danger]Configuração Incompleta: {e}[/danger]")
+                        console.print("[info]Dica: Use o comando /setup para configurar seu provedor.[/info]\n")
+                        continue
             
-            # Prepara a janela de contexto
-            history = load_history()
+                # Prepara a janela de contexto
+                history = load_history()
             
-            is_review_cmd = False
+                is_review_cmd = False
             
-            if cmd == "/review" or cmd.startswith("/review "):
-                is_review_cmd = True
-                user_msg, sys_prompt = handle_review(raw_input)
-                if not user_msg:
-                    continue
-                user_input = user_msg
-                system_prompt = sys_prompt
-            elif cmd == "/deep-review" or cmd.startswith("/deep-review "):
-                is_review_cmd = True
-                user_msg, sys_prompt = handle_deep_review(raw_input)
-                if not user_msg:
-                    continue
-                user_input = user_msg
-                system_prompt = sys_prompt
-            else:
-                # Busca contexto relevante do projeto via RAG para enriquecer o chat
-                rag_context = ""
-                try:
-                    client = get_client()
-                    col = get_collection(client)
-                    rag_results = col.query(query_texts=[user_input], n_results=3)
-                    if rag_results and rag_results.get("documents") and rag_results["documents"][0]:
-                        rag_context = "\n\n".join(rag_results["documents"][0])
-                except Exception as e:
-                    get_logger().warning("Falha ao consultar o RAG no chat: %s", e, exc_info=True)
-                    console.print("[warning]Contexto do projeto (RAG) indisponível nesta resposta. Detalhes em .goodfella/goodfella.log[/warning]")
-                
-                if rag_context:
-                    system_prompt = (
-                        "Você é o Goodfella, um AI Pair Programmer local-first.\n"
-                        "Responda em português, de forma direta.\n\n"
-                        "CONTEXTO DO PROJETO (fragmentos relevantes recuperados via RAG):\n"
-                        f"{rag_context}\n\n"
-                        "Use o contexto acima para embasar suas respostas quando relevante. "
-                        "Se o contexto não for relevante para a pergunta, ignore-o."
-                    )
+                if cmd == "/review" or cmd.startswith("/review "):
+                    is_review_cmd = True
+                    user_msg, sys_prompt = handle_review(raw_input)
+                    if not user_msg:
+                        continue
+                    user_input = user_msg
+                    system_prompt = sys_prompt
+                elif cmd == "/deep-review" or cmd.startswith("/deep-review "):
+                    is_review_cmd = True
+                    user_msg, sys_prompt = handle_deep_review(raw_input)
+                    if not user_msg:
+                        continue
+                    user_input = user_msg
+                    system_prompt = sys_prompt
                 else:
-                    system_prompt = (
-                        "Você é o Goodfella, um AI Pair Programmer local-first.\n"
-                        "Responda em português, de forma direta."
-                    )
-            
-            messages = [SystemMessage(content=system_prompt)]
-            messages.extend(history)
-            messages.append(HumanMessage(content=user_input))
-            
-            warn_if_context_exceeded(messages)
-            console.print("\n[bold magenta]❖[/bold magenta] ", end="")
-            full_response = ""
-            
-            try:
-                start_time = time.time()
-                stream_iter = llm.stream(messages)
+                    # Busca contexto relevante do projeto via RAG para enriquecer o chat
+                    rag_context = ""
+                    try:
+                        client = get_client()
+                        col = get_collection(client)
+                        rag_results = col.query(query_texts=[user_input], n_results=3)
+                        if rag_results and rag_results.get("documents") and rag_results["documents"][0]:
+                            rag_context = "\n\n".join(rag_results["documents"][0])
+                    except Exception as e:
+                        get_logger().warning("Falha ao consultar o RAG no chat: %s", e, exc_info=True)
+                        console.print("[warning]Contexto do projeto (RAG) indisponível nesta resposta. Detalhes em .goodfella/goodfella.log[/warning]")
                 
-                try:
-                    if is_review_cmd:
-                        with show_timer_spinner("Avaliando arquitetura e escrevendo Code Review..."):
-                            first_chunk = next(stream_iter)
+                    if rag_context:
+                        system_prompt = (
+                            "Você é o Goodfella, um AI Pair Programmer local-first.\n"
+                            "Responda em português, de forma direta.\n\n"
+                            "CONTEXTO DO PROJETO (fragmentos relevantes recuperados via RAG):\n"
+                            f"{rag_context}\n\n"
+                            "Use o contexto acima para embasar suas respostas quando relevante. "
+                            "Se o contexto não for relevante para a pergunta, ignore-o."
+                        )
                     else:
-                        with show_spinner("Pensando..."):
-                            first_chunk = next(stream_iter)
-                    
-                    ttft_end = time.time()
-                    first_text = extract_chunk_text(first_chunk.content)
-                    print(first_text, end="", flush=True)
-                    full_response += first_text
-                    chunk_count = 1
-                    
-                    for chunk in stream_iter:
-                        chunk_text = extract_chunk_text(chunk.content)
-                        print(chunk_text, end="", flush=True)
-                        full_response += chunk_text
-                        chunk_count += 1
-                        
-                    total_time = time.time() - start_time
-                    gen_time = time.time() - ttft_end
-                    tps = chunk_count / gen_time if gen_time > 0 else 0
-                    
-                    console.print(f"\n\n[info]✓ Concluído em {total_time:.1f}s (Preparo: {ttft_end - start_time:.1f}s) | ~{chunk_count} tokens | Vel: {tps:.1f} t/s[/info]")
-                except StopIteration:
-                    get_logger().warning("O provedor retornou uma resposta vazia.")
-                    console.print("\n[warning]O modelo não retornou nenhuma resposta. Tente novamente ou verifique o modelo configurado.[/warning]")
-                    continue
-            except Exception as e:
-                error_msg = str(e)
-                error_msg_lower = error_msg.lower()
-                
-                # Falhas de conexão (geralmente Ollama)
-                if "connection refused" in error_msg_lower or "errno 111" in error_msg_lower or "connecterror" in error_msg_lower:
-                    console.print("\n[danger]Erro de Conexão: Não foi possível alcançar o provedor local (Ollama).[/danger]")
-                    console.print("[info]Dica: Verifique se o servidor Ollama está rodando ('ollama serve').[/info]")
-                    console.print("[info]Se deseja usar provedores em nuvem (OpenAI, Gemini), mude no comando /setup.[/info]")
-                
-                # Erros de Autenticação / Chave Inválida
-                elif "authenticationerror" in error_msg_lower or "401" in error_msg_lower or "unauthorized" in error_msg_lower:
-                    console.print("\n[danger]Erro de Autenticação: A chave de API fornecida é inválida ou expirou.[/danger]")
-                    console.print("[info]Dica: Rode /setup para inserir uma chave de API válida para o provedor selecionado.[/info]")
-                
-                # Erros de Limite de Cota (Rate Limit)
-                elif "ratelimiterror" in error_msg_lower or "429" in error_msg_lower or "quota" in error_msg_lower:
-                    console.print("\n[danger]Erro de Cota (Rate Limit): O limite de requisições ou cota do provedor foi excedido.[/danger]")
-                    console.print("[info]Dica: Verifique seu saldo na plataforma do provedor ou aguarde alguns instantes antes de tentar novamente.[/info]")
-                
-                # Erro de Modelo Inexistente
-                elif "notfounderror" in error_msg_lower or "404" in error_msg_lower or "not found" in error_msg_lower:
-                    console.print("\n[danger]Erro de Modelo: O modelo especificado não foi encontrado no provedor.[/danger]")
-                    console.print("[info]Dica: Se estiver usando Ollama, certifique-se de ter feito o pull do modelo (ex: 'ollama pull qwen2.5-coder:1.5b').[/info]")
-                    console.print("[info]Ou edite manualmente o arquivo ~/.goodfella_config para ajustar o nome do modelo.[/info]")
-                
-                # Fallback para erros genéricos
-                else:
-                    console.print(f"\n[danger]Erro inesperado do LLM: {error_msg}[/danger]")
-                    console.print("[info]Dica: Verifique se sua conexão de internet está ativa e se os parâmetros estão corretos.[/info]")
-                continue
-            print("\n")
+                        system_prompt = (
+                            "Você é o Goodfella, um AI Pair Programmer local-first.\n"
+                            "Responda em português, de forma direta."
+                        )
             
-            save_message("user", user_input)
-            save_message("ai", full_response)
+                messages = [SystemMessage(content=system_prompt)]
+                messages.extend(history)
+                messages.append(HumanMessage(content=user_input))
+            
+                warn_if_context_exceeded(messages)
+                console.print("\n[bold magenta]❖[/bold magenta] ", end="")
+                full_response = ""
+            
+                try:
+                    start_time = time.time()
+                    stream_iter = llm.stream(messages)
+                
+                    try:
+                        if is_review_cmd:
+                            with show_timer_spinner("Avaliando arquitetura e escrevendo Code Review..."):
+                                first_chunk = next(stream_iter)
+                        else:
+                            with show_spinner("Pensando..."):
+                                first_chunk = next(stream_iter)
+                    
+                        ttft_end = time.time()
+                        first_text = extract_chunk_text(first_chunk.content)
+                        print(first_text, end="", flush=True)
+                        full_response += first_text
+                        chunk_count = 1
+                    
+                        for chunk in stream_iter:
+                            chunk_text = extract_chunk_text(chunk.content)
+                            print(chunk_text, end="", flush=True)
+                            full_response += chunk_text
+                            chunk_count += 1
+                        
+                        total_time = time.time() - start_time
+                        gen_time = time.time() - ttft_end
+                        tps = chunk_count / gen_time if gen_time > 0 else 0
+                    
+                        console.print(f"\n\n[info]✓ Concluído em {total_time:.1f}s (Preparo: {ttft_end - start_time:.1f}s) | ~{chunk_count} tokens | Vel: {tps:.1f} t/s[/info]")
+                    except StopIteration:
+                        get_logger().warning("O provedor retornou uma resposta vazia.")
+                        console.print("\n[warning]O modelo não retornou nenhuma resposta. Tente novamente ou verifique o modelo configurado.[/warning]")
+                        continue
+                except Exception as e:
+                    error_msg = str(e)
+                    error_kind = classify_llm_error(e)
+                    get_logger().warning("Falha do provedor LLM (%s): %s", error_kind, e, exc_info=True)
+                
+                    # Falhas de conexão (geralmente Ollama)
+                    if error_kind == "connection":
+                        console.print("\n[danger]Erro de Conexão: Não foi possível alcançar o provedor local (Ollama).[/danger]")
+                        console.print("[info]Dica: Verifique se o servidor Ollama está rodando ('ollama serve').[/info]")
+                        console.print("[info]Se deseja usar provedores em nuvem (OpenAI, Gemini), mude no comando /setup.[/info]")
+                
+                    # Erros de Autenticação / Chave Inválida
+                    elif error_kind == "auth":
+                        console.print("\n[danger]Erro de Autenticação: A chave de API fornecida é inválida ou expirou.[/danger]")
+                        console.print("[info]Dica: Rode /setup para inserir uma chave de API válida para o provedor selecionado.[/info]")
+                
+                    # Erros de Limite de Cota (Rate Limit)
+                    elif error_kind == "rate_limit":
+                        console.print("\n[danger]Erro de Cota (Rate Limit): O limite de requisições ou cota do provedor foi excedido.[/danger]")
+                        console.print("[info]Dica: Verifique seu saldo na plataforma do provedor ou aguarde alguns instantes antes de tentar novamente.[/info]")
+                
+                    # Erro de Modelo Inexistente
+                    elif error_kind == "not_found":
+                        console.print("\n[danger]Erro de Modelo: O modelo especificado não foi encontrado no provedor.[/danger]")
+                        console.print("[info]Dica: Se estiver usando Ollama, certifique-se de ter feito o pull do modelo (ex: 'ollama pull qwen2.5-coder:1.5b').[/info]")
+                        console.print("[info]Ou edite manualmente o arquivo ~/.goodfella_config para ajustar o nome do modelo.[/info]")
+                
+                    # Fallback para erros genéricos
+                    else:
+                        console.print(f"\n[danger]Erro inesperado do LLM: {error_msg}[/danger]")
+                        console.print("[info]Dica: Verifique se sua conexão de internet está ativa e se os parâmetros estão corretos.[/info]")
+                    continue
+                print("\n")
+            
+                save_message("user", user_input)
+                save_message("ai", full_response)
+            except KeyboardInterrupt:
+                # Ctrl+C durante resposta/comando: interrompe só a operação atual e volta ao prompt
+                console.print("\n[warning]Operação interrompida.[/warning]\n")
+            except Exception as e:
+                # Falha em um comando não pode derrubar o REPL
+                get_logger().error("Erro ao processar entrada: %s", e, exc_info=True)
+                console.print(f"\n[danger]Erro: {e}[/danger]")
+                console.print("[info]Detalhes em .goodfella/goodfella.log[/info]\n")
             
         save_readline_history()
+    except KeyboardInterrupt:
+        # Ctrl+C fora do loop (ex: confirmação inicial): encerra sem traceback
+        console.print()
     except Exception as e:
         get_logger().critical("Erro fatal: %s", e, exc_info=True)
         console.print(f"\n[danger]Erro Fatal: {e}[/danger]")

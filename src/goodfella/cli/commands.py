@@ -3,6 +3,7 @@ Módulo responsável pelos comandos utilitários da CLI.
 """
 
 import re
+import shlex
 import shutil
 import questionary
 from rich.prompt import Prompt, Confirm
@@ -14,7 +15,7 @@ from goodfella.rag.scanner import scan_workspace
 import time
 from goodfella.core.logs import get_logger
 from goodfella.cli.ui import console, show_spinner, show_timer_spinner
-from goodfella.core.config import load_config, save_config, get_api_key, get_global_rules_dir, DEFAULT_CONFIG
+from goodfella.core.config import load_config, save_config, get_api_key, get_global_rules_dir, get_max_index_files, DEFAULT_CONFIG
 from goodfella.core.env import init_environment, GOODFELLA_DIR
 from goodfella.rag.db import get_client, get_collection, get_collection_name, get_embedding_settings
 from goodfella.rag.chunker import run_indexing_pipeline
@@ -97,6 +98,25 @@ def format_rules_context(rule_files: Dict[str, str]) -> str:
         )
     
     return '\n\n'.join(formatted_parts)
+
+
+def parse_review_args(args: str) -> List[str]:
+    """
+    Converte os argumentos de /review em caminhos, sem duplicatas e na ordem dada.
+    Aceita aspas para nomes com espaço (ex: "minha pasta/a.py") e vírgula como separador.
+    """
+    try:
+        tokens = shlex.split(args)
+    except ValueError:
+        # Aspas desbalanceadas: cai para a divisão simples por espaço
+        tokens = args.split()
+    files: List[str] = []
+    for token in tokens:
+        for name in token.split(","):
+            name = name.strip()
+            if name and name not in files:
+                files.append(name)
+    return files
 
 
 def build_review_prompt(
@@ -328,8 +348,10 @@ def handle_review(cmd: str) -> Tuple[Optional[str], Optional[str]]:
             return None, None
         files_to_review = selected
     else:
-        raw_files = parts[1].replace(",", " ").split()
-        files_to_review = raw_files
+        files_to_review = parse_review_args(parts[1])
+        if not files_to_review:
+            console.print("[warning]Nenhum arquivo informado.[/warning]")
+            return None, None
         
     # Lê e numera os arquivos selecionados
     code_blocks = []
@@ -413,6 +435,7 @@ def handle_rule_add() -> None:
     a base de regras no ChromaDB.
     """
     import os
+    import shlex
     import tempfile
     import subprocess
     
@@ -481,8 +504,20 @@ def handle_rule_add() -> None:
             "Insira exemplos de código correto e incorreto...\n"
         )
         
-        editors = [os.environ.get('EDITOR'), 'nano', 'vim', 'vi']
-        editors = [e for e in editors if e]
+        # $VISUAL/$EDITOR podem conter argumentos (ex: "code --wait"): divide como o shell faria
+        editors: List[List[str]] = []
+        for env_var in ("VISUAL", "EDITOR"):
+            value = os.environ.get(env_var, "").strip()
+            if value:
+                try:
+                    argv = shlex.split(value)
+                except ValueError:
+                    argv = []
+                if argv:
+                    editors.append(argv)
+                else:
+                    console.print(f"[warning]Ignorando ${env_var} inválido: {value}[/warning]")
+        editors += [["nano"], ["vim"], ["vi"]]
         
         with tempfile.NamedTemporaryFile(suffix=".md", mode='w', delete=False, encoding='utf-8') as tf:
             tf.write(initial_content)
@@ -491,14 +526,16 @@ def handle_rule_add() -> None:
         success = False
         for editor in editors:
             try:
-                subprocess.call([editor, tf_path])
-                success = True
-                break
-            except FileNotFoundError:
+                return_code = subprocess.call([*editor, tf_path])
+            except (FileNotFoundError, PermissionError):
                 continue
+            if return_code != 0:
+                console.print(f"[warning]O editor '{' '.join(editor)}' terminou com código {return_code}.[/warning]")
+            success = True
+            break
                 
         if not success:
-            console.print("[danger]Nenhum editor de texto encontrado (nano, vim, vi).[/danger]")
+            console.print("[danger]Nenhum editor de texto encontrado ($VISUAL, $EDITOR, nano, vim, vi).[/danger]")
             console.print("[info]Configure a variável de ambiente $EDITOR ou use a opção de importação de arquivo.[/info]\n")
             try:
                 os.unlink(tf_path)
@@ -582,6 +619,12 @@ def handle_deep_review(cmd: str) -> Tuple[Optional[str], Optional[str]]:
     if not valid_files:
         console.print("[warning]Nenhum arquivo válido encontrado no projeto.[/warning]")
         return None, None
+
+    # Mesmo limite da indexação: evita ler (e enviar ao LLM) uma pasta gigante por engano
+    limit = get_max_index_files(load_config())
+    if len(valid_files) > limit:
+        console.print(f"[danger]Deep Review abortado:[/danger] {WorkspaceTooLargeError(len(valid_files), limit)}\n")
+        return None, None
         
     code_blocks = []
     file_names = []
@@ -620,7 +663,7 @@ def handle_deep_review(cmd: str) -> Tuple[Optional[str], Optional[str]]:
     
     rules_context = format_rules_context(rule_files)
                 
-    total_files = len(valid_files)
+    total_files = len(file_names)  # só os arquivos efetivamente lidos (os ilegíveis ficam de fora)
     approx_tokens = total_chars // 4
     
     console.print(f"\n[warning]O projeto contém {total_files} arquivos e ~{approx_tokens} tokens (incluindo as regras).[/warning]")

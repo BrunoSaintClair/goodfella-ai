@@ -27,6 +27,9 @@ jobs:
   pypi-publish:
     name: Build and publish to PyPI
     needs: github-release
+    # Em workflow_dispatch o github-release é pulado (só roda em tags); sem esta condição,
+    # o "needs" faria este job ser pulado também e o disparo manual não publicaria nada.
+    if: ${{ !cancelled() && (needs.github-release.result == 'success' || needs.github-release.result == 'skipped') }}
     runs-on: ubuntu-latest
     environment:
       name: pypi

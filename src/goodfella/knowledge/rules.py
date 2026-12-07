@@ -44,7 +44,7 @@ def sync_rules(workspace_dir: Union[Path, str] = None) -> int:
     elif isinstance(workspace_dir, str):
         workspace_dir = Path(workspace_dir)
 
-    client = get_client()
+    client = get_client(workspace_dir)
     collection = get_collection(client)
     
     rules_dirs = get_rules_directories(workspace_dir)

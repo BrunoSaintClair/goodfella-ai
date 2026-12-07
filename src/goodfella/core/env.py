@@ -3,7 +3,7 @@ Gerenciamento de diretório e ambiente do projeto Goodfella.
 """
 
 from pathlib import Path
-from typing import Optional
+from typing import List, Optional
 
 GOODFELLA_DIR = ".goodfella"
 
@@ -19,6 +19,16 @@ def unsafe_workspace_reason(path: Optional[Path] = None) -> Optional[str]:
         return "o seu diretório home"
     return None
 
+def _gitignore_covers_goodfella(lines: List[str]) -> bool:
+    """
+    Verifica com a semântica do git se o .gitignore já ignora .goodfella/ ou o seu conteúdo
+    (cobre `.goodfella`, `/.goodfella/`, `.goodfella/*`, `.goodfella/**` etc.).
+    """
+    from pathspec import GitIgnoreSpec
+
+    spec = GitIgnoreSpec.from_lines(lines)
+    return spec.match_file(f"{GOODFELLA_DIR}/") or spec.match_file(f"{GOODFELLA_DIR}/chroma_db/chroma.sqlite3")
+
 def init_environment() -> None:
     """
     Inicializa o ambiente do Goodfella gerando a pasta oculta .goodfella/
@@ -33,11 +43,10 @@ def init_environment() -> None:
     gitignore_path = cwd / ".gitignore"
     
     if gitignore_path.exists():
-        with open(gitignore_path, "r", encoding="utf-8") as f:
+        with open(gitignore_path, "r", encoding="utf-8", errors="replace") as f:
             content = f.read()
         
-        lines = [line.strip() for line in content.splitlines()]
-        if GOODFELLA_DIR not in lines and f"{GOODFELLA_DIR}/" not in lines:
+        if not _gitignore_covers_goodfella(content.splitlines()):
             with open(gitignore_path, "a", encoding="utf-8") as f:
                 if content and not content.endswith("\n"):
                     f.write("\n")
