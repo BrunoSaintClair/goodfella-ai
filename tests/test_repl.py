@@ -700,6 +700,11 @@ class TestREPLErrorHandlingAndStreaming:
     ):
         """Teste 2.2 / REPL: Falha de conexão amigável sem derrubar o REPL."""
         monkeypatch.chdir(tmp_path)
+        # Isola o ~/.goodfella_config: a dica do Ollama só aparece com o provider padrão (Ollama),
+        # e o config real da máquina pode apontar para um provedor de nuvem
+        # (HOME numa subpasta: se fosse o próprio cwd, o app pediria a confirmação de "diretório home")
+        (tmp_path / "home").mkdir()
+        monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path / "home")
 
         mock_llm = MagicMock()
         mock_llm.stream.side_effect = ConnectionRefusedError("[Errno 111] Connection refused")

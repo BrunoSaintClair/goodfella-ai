@@ -12,6 +12,7 @@ no pyproject.toml, permitindo invocar o Goodfella diretamente via terminal:
 import re
 import sys
 import time
+from rich.markup import escape
 from rich.prompt import Confirm
 import logging
 import warnings
@@ -94,8 +95,49 @@ def extract_chunk_text(content: Any) -> str:
         return "".join(parts)
     return str(content) if content is not None else ""
 
+def warn_if_context_exceeded(messages: list) -> None:
+    """Avisa quando o prompt estimado excede a janela de contexto do Ollama (o excedente seria cortado em silêncio)."""
+    config = load_config()
+    if str(config.get("provider", "Ollama")).lower() != "ollama":
+        return
+    num_ctx = get_ollama_num_ctx(config)
+    approx_tokens = sum(len(extract_chunk_text(m.content)) for m in messages) // 4
+    if approx_tokens > num_ctx:
+        console.print(
+            f"[warning]⚠️  O prompt tem ~{approx_tokens} tokens, acima da janela de contexto configurada "
+            f"({num_ctx}). O modelo local pode ignorar parte do conteúdo. "
+            "Aumente 'ollama_num_ctx' em ~/.goodfella_config, revise menos arquivos ou use um provedor em nuvem.[/warning]"
+        )
+
+# Fragmentos de mensagem usados como último recurso, quando o tipo da exceção não basta.
+_CONNECTION_ERROR_HINTS = (
+    "connection refused", "errno 111", "winerror 10061", "actively refused",
+    "failed to connect", "connecterror", "connection error",
+)
+_CONNECTION_ERROR_TYPE_NAMES = {"ConnectError", "ConnectTimeout", "APIConnectionError"}
+
+def is_connection_error(error: BaseException) -> bool:
+    """
+    Detecta falha de conexão com o provedor pelo tipo da exceção (e de suas causas encadeadas),
+    pois a mensagem varia entre bibliotecas e sistemas operacionais
+    (ex: o cliente do Ollama lança ConnectionError("Failed to connect to Ollama..."),
+    o httpx no Windows reporta "WinError 10061").
+    """
+    seen = set()
+    current: Optional[BaseException] = error
+    while current is not None and id(current) not in seen:
+        seen.add(id(current))
+        if isinstance(current, ConnectionError):
+            return True
+        if any(cls.__name__ in _CONNECTION_ERROR_TYPE_NAMES for cls in type(current).__mro__):
+            return True
+        if any(hint in str(current).lower() for hint in _CONNECTION_ERROR_HINTS):
+            return True
+        current = current.__cause__ or current.__context__
+    return False
+
 def _http_status(error: BaseException) -> Optional[int]:
-    """Status HTTP exposto pelos SDKs (openai/anthropic: status_code; httpx: response.status_code)."""
+    """Status HTTP exposto pelos SDKs (openai/anthropic/ollama: status_code; httpx: response.status_code)."""
     candidates = (
         getattr(error, "status_code", None),
         getattr(getattr(error, "response", None), "status_code", None),
@@ -109,11 +151,14 @@ def _http_status(error: BaseException) -> Optional[int]:
 def classify_llm_error(error: BaseException) -> str:
     """
     Classifica a falha do provedor em: connection, auth, rate_limit, not_found ou unknown.
-    Prioriza dados estruturados (status HTTP, nome da classe); no texto, códigos só contam
-    como palavra inteira, para "4013 tokens" não virar erro 401.
+    Prioriza dados estruturados (tipo, status HTTP, nome da classe); no texto, códigos só
+    contam como palavra inteira, para "4013 tokens" não virar erro 401.
     """
+    if is_connection_error(error):
+        return "connection"
+
     status = _http_status(error)
-    if status == 401 or status == 403:
+    if status in (401, 403):
         return "auth"
     if status == 429:
         return "rate_limit"
@@ -121,13 +166,7 @@ def classify_llm_error(error: BaseException) -> str:
         return "not_found"
 
     class_names = " ".join(cls.__name__.lower() for cls in type(error).__mro__)
-    message = str(error).lower()
-    text = f"{class_names} {message}"
-
-    if isinstance(error, ConnectionError) or re.search(
-        r"connecterror|apiconnectionerror|connection refused|errno 111|failed to establish a new connection", text
-    ):
-        return "connection"
+    text = f"{class_names} {str(error).lower()}"
     if re.search(r"authenticationerror|permissiondeniederror|\bunauthorized\b|\b401\b|invalid api key|invalid x-api-key", text):
         return "auth"
     if re.search(r"ratelimiterror|resourceexhausted|\btoo many requests\b|\b429\b|\bquota\b", text):
@@ -135,20 +174,6 @@ def classify_llm_error(error: BaseException) -> str:
     if re.search(r"notfounderror|\b404\b|model\b.*\bnot found|not found.*\bmodel\b", text):
         return "not_found"
     return "unknown"
-
-def warn_if_context_exceeded(messages: list) -> None:
-    """Avisa quando o prompt estimado excede a janela de contexto do Ollama (o excedente seria cortado em silêncio)."""
-    config = load_config()
-    if str(config.get("provider", "Ollama")).lower() != "ollama":
-        return
-    num_ctx = get_ollama_num_ctx(config)  # mesmo valor (validado) que get_llm() envia ao Ollama
-    approx_tokens = sum(len(extract_chunk_text(m.content)) for m in messages) // 4
-    if approx_tokens > num_ctx:
-        console.print(
-            f"[warning]⚠️  O prompt tem ~{approx_tokens} tokens, acima da janela de contexto configurada "
-            f"({num_ctx}). O modelo local pode ignorar parte do conteúdo. "
-            "Aumente 'ollama_num_ctx' em ~/.goodfella_config, revise menos arquivos ou use um provedor em nuvem.[/warning]"
-        )
 
 
 def print_welcome():
@@ -191,7 +216,7 @@ def main() -> None:
         except WorkspaceTooLargeError as e:
             console.print(f"\n[warning]Indexação ignorada: {e}[/warning]")
         except KeyboardInterrupt:
-            console.print("\n[warning]Sincronização interrompida. O chat segue sem contexto atualizado.[/warning]")
+            console.print("\n[warning]Sincronização interrompida. O chat segue sem contexto atualizado; use /refresh quando quiser sincronizar.[/warning]")
         except Exception as e:
             get_logger().error("Falha ao sincronizar a base vetorial: %s", e, exc_info=True)
             console.print(f"\n[warning]Não foi possível sincronizar a base vetorial: {e}[/warning]")
@@ -214,10 +239,10 @@ def main() -> None:
             except (KeyboardInterrupt, EOFError):
                 break
                 
-            if not user_input.strip():
-                continue
-                
             try:
+                if not user_input.strip():
+                    continue
+                
                 raw_input = user_input.strip()
                 # Apenas o roteamento ignora maiúsculas; argumentos (ex: nomes de arquivo) preservam o case.
                 cmd = raw_input.lower()
@@ -362,9 +387,13 @@ def main() -> None:
                 
                     # Falhas de conexão (geralmente Ollama)
                     if error_kind == "connection":
-                        console.print("\n[danger]Erro de Conexão: Não foi possível alcançar o provedor local (Ollama).[/danger]")
-                        console.print("[info]Dica: Verifique se o servidor Ollama está rodando ('ollama serve').[/info]")
-                        console.print("[info]Se deseja usar provedores em nuvem (OpenAI, Gemini), mude no comando /setup.[/info]")
+                        if str(load_config().get("provider", "Ollama")).lower() == "ollama":
+                            console.print("\n[danger]Erro de Conexão: Não foi possível alcançar o provedor local (Ollama).[/danger]")
+                            console.print("[info]Dica: Verifique se o servidor Ollama está rodando ('ollama serve').[/info]")
+                            console.print("[info]Se deseja usar provedores em nuvem (OpenAI, Gemini), mude no comando /setup.[/info]")
+                        else:
+                            console.print("\n[danger]Erro de Conexão: Não foi possível alcançar o provedor de nuvem.[/danger]")
+                            console.print("[info]Dica: Verifique sua conexão com a internet, proxy ou firewall.[/info]")
                 
                     # Erros de Autenticação / Chave Inválida
                     elif error_kind == "auth":
@@ -392,18 +421,19 @@ def main() -> None:
                 save_message("user", user_input)
                 save_message("ai", full_response)
             except KeyboardInterrupt:
-                # Ctrl+C durante resposta/comando: interrompe só a operação atual e volta ao prompt
+                # Ctrl+C cancela só a operação atual (resposta, review, /setup...), não a CLI
                 console.print("\n[warning]Operação interrompida.[/warning]\n")
+                continue
             except Exception as e:
-                # Falha em um comando não pode derrubar o REPL
-                get_logger().error("Erro ao processar entrada: %s", e, exc_info=True)
-                console.print(f"\n[danger]Erro: {e}[/danger]")
-                console.print("[info]Detalhes em .goodfella/goodfella.log[/info]\n")
+                # Nenhuma falha de comando pode derrubar o chat (antes virava "Erro Fatal" + exit 1)
+                get_logger().error("Falha ao processar a entrada: %s", e, exc_info=True)
+                console.print(f"\n[danger]Erro: {escape(str(e))}[/danger]")
+                console.print("[info]O chat continua ativo. Detalhes em .goodfella/goodfella.log[/info]\n")
+                continue
             
         save_readline_history()
     except KeyboardInterrupt:
-        # Ctrl+C fora do loop (ex: confirmação inicial): encerra sem traceback
-        console.print()
+        console.print("\n[info]Encerrado.[/info]")
     except Exception as e:
         get_logger().critical("Erro fatal: %s", e, exc_info=True)
         console.print(f"\n[danger]Erro Fatal: {e}[/danger]")

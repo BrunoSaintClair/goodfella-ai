@@ -32,8 +32,10 @@ IGNORED_DIRS: frozenset[str] = frozenset({
     ".tox",
     ".mypy_cache",
     ".pytest_cache",
-    "egg-info",
 })
+
+# Pastas ignoradas pelo sufixo do nome (o prefixo varia, ex: goodfella.egg-info)
+IGNORED_DIR_SUFFIXES: tuple[str, ...] = (".egg-info",)
 
 # === Extensões Suportadas para Ingestão ===
 SUPPORTED_EXTENSIONS: frozenset[str] = frozenset({

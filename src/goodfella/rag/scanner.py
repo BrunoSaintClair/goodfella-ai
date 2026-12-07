@@ -8,10 +8,7 @@ from typing import List, Optional, Sequence, Tuple, Union
 
 from pathspec import GitIgnoreSpec
 
-from goodfella.core.constants import IGNORED_DIRS, SUPPORTED_EXTENSIONS
-
-# Sufixos de diretório ignorados (ex: "meu_pacote.egg-info"), que não casam por nome exato
-IGNORED_DIR_SUFFIXES: Tuple[str, ...] = (".egg-info",)
+from goodfella.core.constants import IGNORED_DIRS, IGNORED_DIR_SUFFIXES, SUPPORTED_EXTENSIONS
 
 # Arquivos sem extensão reconhecida, identificados pelo nome (comparação sem maiúsculas)
 SUPPORTED_FILENAMES: frozenset[str] = frozenset({"dockerfile", "containerfile"})
