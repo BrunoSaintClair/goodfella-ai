@@ -5,31 +5,73 @@ on:
     tags:
       - "v*"
   workflow_dispatch:
+    inputs:
+      version:
+        description: "Versão a publicar. Precisa ser igual à do pyproject.toml no ref escolhido (ex: 0.2.4)."
+        required: true
+        type: string
+
+permissions:
+  contents: read
 
 jobs:
+  # 1. A tag (ou a versão informada no disparo manual) precisa bater com o pyproject.toml.
+  #    Sem isso, uma tag v0.3.0 sobre um pyproject em 0.2.9 publicaria a 0.2.9.
+  verify-version:
+    name: Verify version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.check.outputs.version }}
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v7
+
+      - name: Compare requested version with pyproject.toml
+        id: check
+        env:
+          # Via env (e não interpolado no script) para o input do disparo manual não virar código
+          REQUESTED: ${{ github.event_name == 'push' && github.ref_name || inputs.version }}
+        run: |
+          requested="${REQUESTED#v}"
+          actual="$(python3 -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')"
+          if [ "$requested" != "$actual" ]; then
+            echo "::error title=Versão divergente::Pedido: '$requested', pyproject.toml: '$actual'. Atualize o pyproject.toml (e rode 'uv lock') ou corrija a tag."
+            exit 1
+          fi
+          echo "version=$actual" >> "$GITHUB_OUTPUT"
+          echo "Versão $actual confirmada."
+
+  # 2. A suíte completa roda de novo sobre o código exato que será publicado.
+  tests:
+    name: Tests
+    needs: verify-version
+    uses: ./.github/workflows/ci.yml
+
+  # 3. Release no GitHub (só para tags; o disparo manual não tem tag).
   github-release:
     name: Generate GitHub Release
+    needs: tests
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - name: Checkout source
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
       - name: Create GitHub Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           generate_release_notes: true
 
+  # 4. Publicação. Roda depois do release (tag) ou com o release pulado (disparo manual),
+  #    mas nunca se a verificação de versão ou os testes falharem.
   pypi-publish:
     name: Build and publish to PyPI
-    needs: github-release
-    # Em workflow_dispatch o github-release é pulado (só roda em tags); sem esta condição,
-    # o "needs" faria este job ser pulado também e o disparo manual não publicaria nada.
-    if: ${{ !cancelled() && (needs.github-release.result == 'success' || needs.github-release.result == 'skipped') }}
+    needs: [verify-version, tests, github-release]
+    if: ${{ !cancelled() && needs.verify-version.result == 'success' && needs.tests.result == 'success' && (needs.github-release.result == 'success' || needs.github-release.result == 'skipped') }}
     runs-on: ubuntu-latest
     environment:
       name: pypi
@@ -39,18 +81,23 @@ jobs:
       contents: read
     steps:
       - name: Checkout source
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
-      - name: Set up Python
-        uses: actions/setup-python@v5
+      - name: Install uv and set up Python
+        uses: astral-sh/setup-uv@v10
         with:
           python-version: "3.11"
 
-      - name: Install uv
-        run: curl -LsSf https://astral.sh/uv/install.sh | sh
-
       - name: Build distributions
         run: uv build
+
+      - name: Check built version
+        env:
+          VERSION: ${{ needs.verify-version.outputs.version }}
+        run: |
+          ls dist/
+          test -f "dist/goodfella-${VERSION}.tar.gz"
+          test -f "dist/goodfella-${VERSION}-py3-none-any.whl"
 
       - name: Publish package distributions to PyPI
         uses: pypa/gh-action-pypi-publish@release/v1
