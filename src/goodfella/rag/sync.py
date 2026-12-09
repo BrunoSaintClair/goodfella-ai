@@ -4,12 +4,12 @@ Mecanismo de sincronização do RAG.
 
 import json
 from pathlib import Path
-from typing import List, Dict, Union
+from typing import List, Dict, Set, Tuple, Union
 
 from goodfella.core.config import load_config, get_max_index_files
 from goodfella.core.env import GOODFELLA_DIR
 from goodfella.core.logs import get_logger
-from goodfella.rag.db import get_client, get_collection
+from goodfella.rag.db import get_client, get_collection, get_index_format
 from goodfella.rag.scanner import scan_workspace
 
 MTIME_TOLERANCE_SECONDS = 1e-3
@@ -66,24 +66,28 @@ class WorkspaceTooLargeError(Exception):
             "rode o Goodfella na raiz do projeto, adicione pastas ao .gitignore ou aumente 'max_index_files' em ~/.goodfella_config."
         )
 
-def get_indexed_files_mtime(collection) -> Dict[str, float]:
+def get_indexed_files(collection, index_format: str) -> Tuple[Dict[str, float], Set[str]]:
     """
-    Retorna um dicionário mapeando o caminho absoluto do arquivo 
-    para o seu timestamp de modificação (mtime) registrado no banco vetorial.
+    Lê os metadados do banco vetorial e retorna:
+    - caminho absoluto -> mtime registrado de cada arquivo indexado;
+    - os arquivos com algum trecho em outro formato (outro tamanho, metadados antigos ou
+      de antes de o formato ser registrado): precisam ser reindexados mesmo sem mudança no disco.
     """
     result = collection.get(include=["metadatas"])
     metadatas = result.get("metadatas", [])
     
-    indexed_files = {}
+    indexed_files: Dict[str, float] = {}
+    stale_format: Set[str] = set()
     for meta in metadatas:
         if meta and "file_path" in meta and "mtime" in meta:
             file_path = str(meta["file_path"])
-            mtime = float(meta["mtime"])
             
             if file_path not in indexed_files:
-                indexed_files[file_path] = mtime
+                indexed_files[file_path] = float(meta["mtime"])
+            if meta.get("index_format") != index_format:
+                stale_format.add(file_path)
                 
-    return indexed_files
+    return indexed_files, stale_format
 
 def sync_workspace(workspace_dir: Union[Path, str] = None) -> List[Path]:
     """
@@ -112,7 +116,7 @@ def sync_workspace(workspace_dir: Union[Path, str] = None) -> List[Path]:
             pass 
             
     # 2. Resgata o mapa de arquivos que já existem no banco vetorial
-    indexed_files = get_indexed_files_mtime(collection)
+    indexed_files, stale_format = get_indexed_files(collection, get_index_format())
 
     # Arquivos já vistos sem conteúdo indexável; descarta os que sumiram do disco
     skipped_files = load_skipped_files(workspace_dir)
@@ -140,8 +144,9 @@ def sync_workspace(workspace_dir: Union[Path, str] = None) -> List[Path]:
         else:
             # Arquivo existente. Modificou?
             indexed_mtime = indexed_files[file_path]
-            if mtime_changed(current_mtime, indexed_mtime):
-                # Foi atualizado. Marca para reindexar e marca o velho para ser apagado.
+            if mtime_changed(current_mtime, indexed_mtime) or file_path in stale_format:
+                # Foi atualizado (ou indexado em outro formato).
+                # Marca para reindexar e marca o velho para ser apagado.
                 files_to_index.append(Path(file_path))
                 orphan_files.add(file_path)
                 

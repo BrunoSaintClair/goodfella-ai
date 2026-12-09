@@ -589,10 +589,10 @@ class TestFreeChatDynamicRAG:
         with patch.object(console, "input", side_effect=inputs):
             main()
 
-        # Verifica chamada ao RAG
+        # Verifica chamada ao RAG (uma busca só; código e regras são separados depois)
         mock_collection.query.assert_called_once_with(
             query_texts=["Como funciona a integração de pagamentos?"],
-            n_results=3,
+            n_results=12,
         )
 
         # Verifica mensagens enviadas ao LLM
@@ -838,10 +838,13 @@ class TestREPLErrorHandlingAndStreaming:
         monkeypatch.chdir(tmp_path)
 
         mock_llm = MagicMock()
+        # Como a Anthropic: entrada no primeiro pedaço, saída no último
         chunk1 = MagicMock()
         chunk1.content = "Primeira parte "
+        chunk1.usage_metadata = {"input_tokens": 1200, "output_tokens": 0, "total_tokens": 1200}
         chunk2 = MagicMock()
         chunk2.content = "segunda parte."
+        chunk2.usage_metadata = {"input_tokens": 0, "output_tokens": 350, "total_tokens": 350}
         mock_llm.stream.return_value = iter([chunk1, chunk2])
         mock_get_llm.return_value = mock_llm
 
@@ -853,7 +856,7 @@ class TestREPLErrorHandlingAndStreaming:
         full_output = " ".join(printed_texts)
         assert "✓ Concluído em" in full_output
         assert "Preparo:" in full_output
-        assert "tokens" in full_output
+        assert "1200 tokens de entrada · 350 de saída" in full_output
         assert "Vel:" in full_output
         assert "t/s" in full_output
 

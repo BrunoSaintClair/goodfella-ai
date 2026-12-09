@@ -68,7 +68,8 @@ def get_llm() -> BaseChatModel:
         model_name = models.get("openai", DEFAULT_CONFIG["models"]["openai"])
         if not model_name or not isinstance(model_name, str):
             raise ValueError("Modelo da OpenAI inválido ou vazio. Verifique 'models' no ~/.goodfella_config")
-        return ChatOpenAI(api_key=api_key, model=model_name, streaming=True)
+        # stream_usage: sem ele a OpenAI não informa os tokens usados em respostas por stream
+        return ChatOpenAI(api_key=api_key, model=model_name, streaming=True, stream_usage=True)
         
     elif provider == "gemini":
         import logging
@@ -104,7 +105,8 @@ def get_llm() -> BaseChatModel:
             api_key=api_key,
             base_url="https://api.deepseek.com",
             model=model_name,
-            streaming=True
+            streaming=True,
+            stream_usage=True,
         )
         
     else:

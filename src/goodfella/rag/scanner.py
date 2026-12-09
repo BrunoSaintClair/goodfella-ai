@@ -8,7 +8,14 @@ from typing import List, Optional, Sequence, Tuple, Union
 
 from pathspec import GitIgnoreSpec
 
-from goodfella.core.constants import IGNORED_DIRS, IGNORED_DIR_SUFFIXES, SUPPORTED_EXTENSIONS
+from goodfella.core.constants import (
+    IGNORED_DIR_SUFFIXES,
+    IGNORED_DIRS,
+    IGNORED_FILE_SUFFIXES,
+    IGNORED_FILENAMES,
+    MAX_INDEXED_FILE_BYTES,
+    SUPPORTED_EXTENSIONS,
+)
 
 # Arquivos sem extensão reconhecida, identificados pelo nome (comparação sem maiúsculas)
 SUPPORTED_FILENAMES: frozenset[str] = frozenset({"dockerfile", "containerfile"})
@@ -38,11 +45,21 @@ def _is_ignored_dir_name(name: str) -> bool:
     return name in IGNORED_DIRS or name.endswith(IGNORED_DIR_SUFFIXES)
 
 def _is_supported_file(path: Path) -> bool:
-    if path.suffix.lower() in SUPPORTED_EXTENSIONS:
-        return True
     name = path.name.lower()
-    # "Dockerfile", "Dockerfile.dev", "Containerfile" ...
-    return name in SUPPORTED_FILENAMES or name.split(".", 1)[0] in SUPPORTED_FILENAMES
+    # Lockfiles e código minificado têm extensão suportada, mas são gerados por ferramentas
+    if name in IGNORED_FILENAMES or name.endswith(IGNORED_FILE_SUFFIXES):
+        return False
+    if path.suffix.lower() in SUPPORTED_EXTENSIONS:
+        supported = True
+    else:
+        # "Dockerfile", "Dockerfile.dev", "Containerfile" ...
+        supported = name in SUPPORTED_FILENAMES or name.split(".", 1)[0] in SUPPORTED_FILENAMES
+    if not supported:
+        return False
+    try:
+        return path.stat().st_size <= MAX_INDEXED_FILE_BYTES
+    except OSError:
+        return True  # sumiu ou ficou ilegível: quem for ler trata o erro
 
 def is_ignored(
     path: Path,

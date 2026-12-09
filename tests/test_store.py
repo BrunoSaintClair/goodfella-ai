@@ -134,22 +134,79 @@ class TestLegacyChromaMigration:
 
 
 class TestDefaultEmbeddings:
+    DOCS = [
+        "def calculate_total(price, tax): return price * (1 + tax)",
+        "God Class concentra responsabilidades demais",
+    ]
+
     @pytest.mark.real_embeddings
-    def test_vectors_match_the_previous_chromadb_model(self):
-        """Valores gerados pelo ONNXMiniLM_L6_V2 do ChromaDB 1.5: a troca não pode mudar a busca."""
-        vectors = get_default_embedding_function()([
-            "def calculate_total(price, tax): return price * (1 + tax)",
-            "God Class concentra responsabilidades demais",
-        ])
-        assert vectors.shape == (2, 384)
-        np.testing.assert_allclose(
-            vectors[0][:6], [0.005772, 0.044512, -0.017624, -0.006403, -0.054201, -0.078509], atol=1e-5
+    def test_vectors_match_reference_values(self):
+        """
+        Valores de uma implementação independente do multilingual-e5-small (mesmo ONNX, com os
+        prefixos "passage: "/"query: "): mudar o pré-processamento muda a busca sem aviso.
+        """
+        ef = get_default_embedding_function()
+        docs = ef.embed_documents(self.DOCS)
+        query = ef.embed_query(["onde o total com imposto é calculado?"])
+        assert docs.shape == (2, 384)
+        np.testing.assert_allclose(docs[0][:6], [0.025175, -0.015845, -0.002183, -0.09112, 0.039645, -0.00528], atol=1e-5)
+        np.testing.assert_allclose(docs[1][:6], [0.037096, 0.018398, -0.056218, -0.103126, 0.025631, 0.000122], atol=1e-5)
+        np.testing.assert_allclose(query[0][:6], [0.058408, -0.037919, -0.072753, -0.101462, 0.037806, -0.017728], atol=1e-5)
+        np.testing.assert_allclose(np.linalg.norm(docs, axis=1), 1.0, atol=1e-5)
+
+    @pytest.mark.real_embeddings
+    def test_portuguese_question_finds_english_code(self):
+        """O motivo da troca: o all-MiniLM-L6-v2 só entendia inglês."""
+        ef = get_default_embedding_function()
+        docs = ef.embed_documents(self.DOCS)
+        query = ef.embed_query(["onde o total com imposto é calculado?"])[0]
+        assert query @ docs[0] > query @ docs[1]
+
+    @pytest.mark.real_embeddings
+    def test_vector_does_not_depend_on_batch(self):
+        """O modelo é quantizado: em lote com preenchimento, o vetor mudaria conforme os vizinhos."""
+        ef = get_default_embedding_function()
+        together = ef.embed_documents(self.DOCS)
+        alone = np.vstack([ef.embed_documents([d]) for d in self.DOCS])
+        np.testing.assert_array_equal(together, alone)
+
+
+class TestQueryAndDocumentEmbeddings:
+    def test_store_uses_query_and_document_methods(self, tmp_path):
+        """Modelos com prefixo (e5) precisam saber se o texto é pergunta ou trecho indexado."""
+        calls = []
+
+        class Prefixed:
+            def embed_documents(self, texts):
+                calls.append(("doc", list(texts)))
+                return [[1.0, 0.0]] * len(texts)
+
+            def embed_query(self, texts):
+                calls.append(("query", list(texts)))
+                return [[1.0, 0.0]] * len(texts)
+
+        col = VectorStore(tmp_path / "db").get_or_create_collection("c", embedding_function=Prefixed())
+        col.upsert(ids=["a"], documents=["trecho"], metadatas=[{}])
+        col.query(query_texts=["pergunta"], n_results=1)
+        assert calls == [("doc", ["trecho"]), ("query", ["pergunta"])]
+
+
+class TestLegacyMiniLMCollection:
+    def test_old_default_collection_is_dropped(self, tmp_path):
+        """
+        O e5 tem a mesma dimensão (384) do all-MiniLM-L6-v2: reaproveitar a coleção misturaria
+        vetores incompatíveis sem erro. A coleção antiga é apagada e o projeto, reindexado.
+        """
+        from goodfella.rag.db import LEGACY_MINILM_COLLECTION, get_collection_name
+
+        old = VectorStore(get_db_path(tmp_path)).get_or_create_collection(
+            LEGACY_MINILM_COLLECTION, embedding_function=_fixed_embeddings
         )
-        np.testing.assert_allclose(
-            vectors[1][:6], [0.018511, 0.108952, -0.038797, -0.041834, -0.011178, 0.076279], atol=1e-5
-        )
-        assert float(vectors[0] @ vectors[1]) == pytest.approx(0.08068, abs=1e-5)
-        np.testing.assert_allclose(np.linalg.norm(vectors, axis=1), 1.0, atol=1e-5)
+        old.upsert(ids=["a"], documents=["v0 alpha"], metadatas=[{}])
+
+        store = get_client(tmp_path)
+        assert LEGACY_MINILM_COLLECTION not in store.list_collections()
+        assert get_collection_name() != LEGACY_MINILM_COLLECTION
 
 
 class TestOptionalProviders:

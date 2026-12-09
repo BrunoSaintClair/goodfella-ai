@@ -8,7 +8,7 @@ import os
 from pathlib import Path
 from typing import Any, Dict
 
-from goodfella.core.constants import DEFAULT_EMBEDDING_MODEL, DEFAULT_OLLAMA_NUM_CTX, MAX_INDEXED_FILES
+from goodfella.core.constants import DEFAULT_OLLAMA_EMBEDDING_MODEL, DEFAULT_OLLAMA_NUM_CTX, MAX_INDEXED_FILES
 
 CONFIG_FILE_NAME = ".goodfella_config"
 
@@ -16,11 +16,11 @@ DEFAULT_CONFIG = {
     "provider": "Ollama",
     "ollama_num_ctx": DEFAULT_OLLAMA_NUM_CTX,
     "max_index_files": MAX_INDEXED_FILES,
-    # Embeddings do RAG. "default" = all-MiniLM-L6-v2 em ONNX embutido (baixado na 1ª execução);
+    # Embeddings do RAG. "default" = multilingual-e5-small em ONNX embutido (baixado na 1ª execução);
     # "ollama" = 100% local via Ollama (requer `ollama pull <model>`).
     "embedding": {
         "provider": "default",
-        "model": DEFAULT_EMBEDDING_MODEL,
+        "model": DEFAULT_OLLAMA_EMBEDDING_MODEL,
         "url": "http://localhost:11434",
     },
     "models": {

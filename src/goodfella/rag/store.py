@@ -135,9 +135,14 @@ class Collection:
     def _conn(self) -> sqlite3.Connection:
         return self._store._conn
 
-    def _embed(self, texts: Sequence[str]) -> np.ndarray:
+    def _embed(self, texts: Sequence[str], is_query: bool = False) -> np.ndarray:
+        """
+        Modelos treinados com prefixos (ex: e5, "query: "/"passage: ") expõem embed_query e
+        embed_documents; funções simples (um callable) servem para os dois usos.
+        """
         function = self._embedding_function or get_default_embedding_function()
-        return _as_matrix(function(list(texts)))
+        method = getattr(function, "embed_query" if is_query else "embed_documents", None) or function
+        return _as_matrix(method(list(texts)))
 
     def _generation(self) -> int:
         row = self._conn.execute("SELECT generation FROM collections WHERE name = ?", (self.name,)).fetchone()
@@ -289,7 +294,7 @@ class Collection:
             return {"ids": empty, "documents": [[] for _ in range(n_queries)],
                     "metadatas": [[] for _ in range(n_queries)], "distances": [[] for _ in range(n_queries)]}
 
-        queries = _as_matrix(query_embeddings) if query_embeddings is not None else self._embed(query_texts)
+        queries = _as_matrix(query_embeddings) if query_embeddings is not None else self._embed(query_texts, is_query=True)
         if queries.shape[1] != matrix.shape[1]:
             raise ValueError(
                 f"Dimensão da consulta ({queries.shape[1]}) diferente da coleção ({matrix.shape[1]}). "
@@ -364,6 +369,10 @@ class VectorStore:
             _index_cache.pop((self.db_file, name), None)
         if not deleted:
             raise ValueError(f"A coleção {name} não existe")
+
+    def vacuum(self) -> None:
+        """Devolve ao disco o espaço de coleções apagadas (o SQLite só o reaproveita, sem encolher)."""
+        self._conn.execute("VACUUM")
 
     def close(self) -> None:
         self._conn.close()

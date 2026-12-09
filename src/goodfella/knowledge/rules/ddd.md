@@ -1,49 +1,39 @@
-# Domain-Driven Design (DDD) — Tactical Patterns
+# Domain-Driven Design (DDD) — padrões táticos
 
-## Princípio Central
-O design do software deve refletir o domínio de negócio. O código é o modelo do domínio, não apenas uma representação técnica de tabelas do banco.
+**Aplica-se a:** código de domínio de negócio (entidades, regras e serviços que modelam o negócio), em projetos que têm uma camada ou pasta de domínio.
+**Não se aplica a:** ferramentas técnicas (CLIs, bibliotecas, scripts, infraestrutura), DTOs, configuração e testes. Não exija Aggregates, Value Objects ou Domain Events de código que não modela um negócio.
 
-## Ubiquitous Language
-- A linguagem do código deve espelhar a linguagem dos especialistas do domínio
-- Nomes de classes, métodos e variáveis devem usar termos do negócio
-- **Violação:** `DataProcessor`, `HelperManager`, `ServiceUtils` — nomes genéricos que não comunicam o domínio
-- **Correção:** `OrderFulfillment`, `PaymentGateway`, `InventoryReservation` — nomes que revelam intenção
+## DDD-LANG · Linguagem Ubíqua
+**Gravidade padrão:** BAIXA
+**Detectar:**
+- Classes de domínio com nomes genéricos que escondem o conceito de negócio (`DataProcessor`, `HelperManager`, `ServiceUtils`).
+**Não é violação:**
+- Nomes técnicos em código técnico (`HttpClient`, `Cache`, `Parser`).
+**Correção:** usar o termo do negócio (`OrderFulfillment`, `InventoryReservation`).
 
-## Entidades (Entities)
-- Objetos definidos por sua **identidade**, não por seus atributos
-- Possuem um ciclo de vida contínuo e são rastreáveis
-- **Violação:** Entidade sem identidade clara, comparada por todos os atributos
-- **Sinal:** Entidade que é apenas um data class sem comportamento
+## DDD-VALUE · Value Objects para conceitos com regras
+**Gravidade padrão:** BAIXA
+**Detectar:**
+- Um conceito de domínio com validação ou regras próprias (CPF, e-mail, dinheiro com moeda) representado por `str`/`float` e validado repetidamente em vários lugares.
+**Não é violação:**
+- Usar tipos primitivos para dados sem regra própria (nomes, contadores, flags, IDs opacos).
+- Passar primitivos entre camadas técnicas ou para bibliotecas.
+**Correção:** criar um Value Object imutável que valida na construção (ex: `Money(100, "BRL")`).
 
-## Objetos de Valor (Value Objects)
-- Definidos por seus **atributos**, não por identidade
-- Imutáveis — substituídos, nunca modificados
-- Encapsulam validação e comportamento relacionado ao valor
-- **Violação:** Usar primitivos (`str`, `int`) para representar conceitos do domínio (CPF, Email, Money)
-- **Correção:** Criar Value Objects tipados: `CPF("123.456.789-00")`, `Money(100, "BRL")`
+## DDD-AGGREGATE · Aggregates e Repositórios
+**Gravidade padrão:** MÉDIA
+**Detectar:**
+- Código que altera entidades filhas diretamente, sem passar pela raiz do Aggregate que garante as invariantes.
+- Repositório de domínio que expõe SQL ou devolve linhas/DTOs do banco em vez de objetos do domínio.
+**Não é violação:**
+- Consultas de leitura (relatórios, listagens) que devolvem DTOs fora do modelo de domínio.
+**Correção:** expor operações pela raiz (`order.add_item(...)`) e repositórios com `find_by_id()`, `save()`, `remove()`.
 
-## Agregados (Aggregates)
-- Cluster de Entidades e Value Objects com uma raiz (Aggregate Root)
-- A raiz é o único ponto de entrada para modificações
-- Garantem consistência transacional dentro do limite do agregado
-- **Violação:** Modificar entidades filhas diretamente, bypassing a raiz
-- **Sinal:** Repositórios para entidades que não são Aggregate Root
-
-## Repositórios (Repositories)
-- Abstraem a persistência de Agregados
-- Interface definida no domínio, implementação na infraestrutura
-- Operam com Aggregates inteiros, nunca com pedaços
-- **Violação:** Repositório que expõe queries SQL ou retorna DTOs de banco
-- **Correção:** Interface com métodos como `find_by_id()`, `save()`, `remove()`
-
-## Domain Services
-- Operações que não pertencem naturalmente a nenhuma Entity ou Value Object
-- Stateless — recebem tudo que precisam via parâmetros
-- **Violação:** Domain Service com estado mutável ou que acessa infraestrutura diretamente
-- **Sinal:** Lógica de negócio em Application Services que deveria estar no domínio
-
-## Domain Events
-- Representam algo significativo que aconteceu no domínio
-- Imutáveis e no passado: `OrderPlaced`, `PaymentConfirmed`
-- Permitem desacoplamento entre Aggregates
-- **Violação:** Eventos com lógica de negócio ou que modificam estado
+## DDD-SERVICE · Domain Services e Domain Events
+**Gravidade padrão:** BAIXA
+**Detectar:**
+- Domain Service com estado mutável ou que acessa infraestrutura diretamente.
+- Domain Event que contém lógica de negócio ou altera estado (eventos são fatos imutáveis no passado: `OrderPlaced`).
+**Não é violação:**
+- Application Services que acessam repositórios e integrações: orquestrar infraestrutura é o papel deles.
+**Correção:** serviço de domínio sem estado, recebendo tudo por parâmetro; eventos como dados imutáveis.

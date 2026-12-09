@@ -1,43 +1,27 @@
 # Arquitetura Hexagonal (Ports & Adapters)
 
-## Princípio Central
-A aplicação é o centro do universo. Ela se comunica com o mundo externo apenas através de **Ports** (interfaces) e **Adapters** (implementações). A aplicação não sabe — e não deve saber — quem está do outro lado.
+**Aplica-se a:** projetos que declaram ports e adapters (pastas ou nomes como `ports/`, `adapters/`, `core/`, `*Port`, `*Adapter`).
+**Não se aplica a:** scripts, CLIs pequenas e bibliotecas sem fronteira de I/O a isolar. Não critique um projeto por não usar a arquitetura hexagonal.
 
-## Anatomia
+## HEX-CORE · O núcleo não conhece adapters
+**Gravidade padrão:** ALTA
+**Princípio:** o núcleo da aplicação fala com o mundo externo só por ports (interfaces) que ele mesmo define. Adapters importam o núcleo; o núcleo nunca importa adapters.
+- **Ports de entrada (driving):** o que o mundo externo chama no núcleo (ex: `PlaceOrder`).
+- **Ports de saída (driven):** o que o núcleo precisa do mundo externo (ex: `OrderRepository`, `NotificationSender`).
+- **Adapters de entrada:** controller REST, handler de CLI, consumer de fila e resolver GraphQL são adapters legítimos.
+- **Adapters de saída:** `PostgresOrderRepository`, `SmtpNotificationSender`.
+**Detectar:**
+- Módulo do núcleo importando um adapter ou um framework (Flask, Django, Spring, SDK de nuvem).
+- Port de saída definido na pasta de infraestrutura em vez do núcleo.
+- Use case que instancia um adapter concreto.
+**Não é violação:**
+- O ponto de montagem da aplicação importar e conectar núcleo e adapters.
+**Correção:** criar o port no núcleo, mover a implementação para um adapter e injetá-la pelo construtor.
 
-### Ports (Interfaces)
-- **Driving Ports (Inbound):** Interfaces que o mundo externo usa para interagir com a aplicação
-  - Ex: `OrderService`, `PaymentProcessor`
-  - Implementados pelo **Application Core**
-- **Driven Ports (Outbound):** Interfaces que a aplicação usa para interagir com o mundo externo
-  - Ex: `OrderRepository`, `NotificationSender`, `PaymentGateway`
-  - **Definidos** pelo Application Core, **implementados** por Adapters externos
-
-### Adapters (Implementações)
-- **Driving Adapters (Inbound):** Traduzem requests do mundo externo para chamadas ao Application Core
-  - Ex: REST Controller, CLI Handler, GraphQL Resolver, Message Consumer
-- **Driven Adapters (Outbound):** Implementam os Driven Ports com tecnologia específica
-  - Ex: `PostgresOrderRepository`, `SMTPNotificationSender`, `StripePaymentGateway`
-
-## Regra de Ouro
-> **O Application Core NUNCA importa Adapters. Adapters SEMPRE importam o Core.**
-
-## Sinais de Violação
-- Application Core importando classes de framework (Flask, Django, Spring)
-- Use cases que instanciam implementações concretas de repositórios
-- Lógica de negócio dentro de controllers ou handlers de API
-- Ports (interfaces) definidos na camada de infraestrutura
-- Testes de unidade que precisam de banco de dados real
-
-## Benefícios da Conformidade
-- **Testabilidade:** Core testável sem infraestrutura (mocks implementam os Driven Ports)
-- **Substituibilidade:** Trocar PostgreSQL por MongoDB exige apenas um novo Adapter
-- **Clareza:** A fronteira entre "o que a aplicação faz" e "como ela faz" é explícita
-- **Evolução:** Novos canais (CLI, API, Events) são apenas novos Driving Adapters
-
-## Padrão de Correção
-1. Identificar todas as dependências externas do Core
-2. Criar Driven Ports (interfaces) para cada dependência
-3. Mover implementações concretas para a camada de Adapters
-4. Usar injeção de dependência (construtor) para conectar
-5. Garantir que o módulo do Core não possui imports de frameworks
+## HEX-ADAPTER · Adapters só traduzem
+**Gravidade padrão:** MÉDIA
+**Detectar:**
+- Regra de negócio (cálculos, decisões, validações de domínio) dentro de controllers, handlers ou repositórios.
+**Não é violação:**
+- Validar formato da entrada, converter tipos, mapear erros para códigos HTTP ou mensagens de CLI.
+**Correção:** mover a decisão para o núcleo; o adapter só converte dados de e para o formato externo.

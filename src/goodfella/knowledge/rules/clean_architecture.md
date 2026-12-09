@@ -1,44 +1,32 @@
 # Clean Architecture
 
-## Princípio Central
-A arquitetura deve ser independente de frameworks, testável, independente de UI, independente de banco de dados e independente de qualquer agente externo.
+**Aplica-se a:** projetos que adotam camadas explícitas (pastas ou módulos como `domain/`, `entities/`, `use_cases/`, `application/`, `adapters/`, `infrastructure/`).
+**Não se aplica a:** scripts, CLIs pequenas, bibliotecas utilitárias e protótipos. Não critique um projeto por não usar Clean Architecture: avalie apenas a coerência das camadas que ele já declara.
 
-## Regra de Dependência
-As dependências de código-fonte devem apontar **apenas para dentro**, em direção às policies de alto nível. Nada em um círculo interno pode saber qualquer coisa sobre algo em um círculo externo.
+## CLEAN-DEP · Regra de Dependência
+**Gravidade padrão:** ALTA
+**Princípio:** dependências de código apontam só para dentro. Camadas, de dentro para fora: Entities → Use Cases → Interface Adapters → Frameworks & Drivers. Uma camada pode depender de **qualquer** camada mais interna, nunca de uma mais externa.
+**Detectar:**
+- Um módulo de `domain/` ou `entities/` importando algo de `adapters/`, `infrastructure/`, de um framework web ou de um ORM.
+- Um use case importando um controller, uma view ou um objeto HTTP.
+**Não é violação:**
+- Uma camada externa importando uma camada interna, mesmo pulando camadas (ex: um controller importando uma entidade).
+- Importar a biblioteca padrão ou tipos puros na camada interna.
+**Correção:** definir uma interface (port) na camada interna e implementá-la na externa; conectar as duas por injeção de dependência no ponto de montagem da aplicação.
 
-## Camadas (de dentro para fora)
+## CLEAN-ENTITY · Entidades independentes de framework
+**Gravidade padrão:** MÉDIA
+**Detectar:**
+- Entidades de domínio com anotações ou heranças de ORM e de serialização (`@Entity`, `@JsonProperty`, `models.Model`, `BaseModel` do ORM).
+**Não é violação:**
+- DTOs, schemas de API e modelos de persistência que ficam na camada de adapters ou infraestrutura: é lá que essas anotações devem estar.
+**Correção:** separar o modelo de domínio do modelo de persistência e mapear um no outro no adapter.
 
-### 1. Entities (Enterprise Business Rules)
-- Encapsulam as regras de negócio mais gerais e de alto nível
-- São os objetos menos propensos a mudar quando algo externo muda
-- Podem ser objetos com métodos ou conjuntos de estruturas de dados e funções
-- **Violação comum:** Entidades que importam frameworks ORM ou possuem decorators de serialização
-
-### 2. Use Cases (Application Business Rules)
-- Contêm regras de negócio específicas da aplicação
-- Orquestram o fluxo de dados de/para as Entities
-- Não devem ser afetados por mudanças na UI, banco de dados ou frameworks
-- **Violação comum:** Use cases que fazem queries SQL diretamente ou manipulam HTTP requests/responses
-
-### 3. Interface Adapters
-- Convertem dados do formato mais conveniente para use cases/entities para o formato mais conveniente para algum agente externo (DB, Web, etc.)
-- Contém Controllers, Gateways, Presenters
-- **Violação comum:** Adapters que contêm lógica de negócio ao invés de apenas conversão
-
-### 4. Frameworks & Drivers (External)
-- Camada mais externa: frameworks web, banco de dados, UI
-- Geralmente não se escreve muito código aqui além de glue code
-- **Violação comum:** Lógica de negócio dentro de controllers ou handlers de framework
-
-## Sinais de Violação
-- Imports cruzando camadas na direção errada
-- Entidades de domínio com annotations de framework (`@Entity`, `@JsonProperty`)
-- Use cases retornando DTOs de framework ou objetos HTTP
-- Lógica de negócio em controllers, middlewares ou resolvers
-- Testes que precisam de banco de dados ou servidor HTTP para rodar
-
-## Padrão de Correção
-1. Extrair interfaces (ports) na camada interna
-2. Implementar adaptadores (adapters) na camada externa
-3. Usar injeção de dependência para conectar as camadas
-4. Garantir que cada camada só conhece as interfaces da camada imediatamente interna
+## CLEAN-USECASE · Use cases sem detalhes de entrega
+**Gravidade padrão:** MÉDIA
+**Detectar:**
+- Use cases que executam SQL, leem objetos de request/response HTTP ou devolvem objetos do framework.
+- Regras de negócio dentro de controllers, middlewares, resolvers ou handlers de framework.
+**Não é violação:**
+- O controller validar o formato da entrada e converter dados (essa é a função dele).
+**Correção:** mover a regra para um use case que recebe e devolve dados simples; o controller só traduz.

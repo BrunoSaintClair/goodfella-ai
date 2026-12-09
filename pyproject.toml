@@ -52,7 +52,7 @@ Repository = "https://github.com/BrunoSaintClair/goodfella-ai.git"
 "Bug Tracker" = "https://github.com/BrunoSaintClair/goodfella-ai/issues"
 
 [project.scripts]
-goodfella = "goodfella.cli.app:main"
+goodfella = "goodfella.cli.app:cli"
 
 [build-system]
 requires = ["hatchling"]

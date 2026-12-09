@@ -73,25 +73,55 @@ Inicie o Goodfella normalmente e digite o comando `/setup`. Um menu interativo g
 | Comando | Descrição |
 |---------|-----------|
 | `/help` | Lista os comandos disponíveis |
-| `/review [arquivos]` | Revisão estrita de Clean Architecture/SOLID dos arquivos escolhidos, usando as regras via RAG |
-| `/deep-review` | Envia **todo o repositório** + regras ao provedor ativo (Ollama ou nuvem). Pede confirmação e, em nuvem, pode gerar custo alto; em modelos locais pequenos o contexto pode ser insuficiente |
-| `/setup` | Assistente de configuração de provedor (Ollama, OpenAI, Gemini, Anthropic, DeepSeek), modelo e chave de API |
-| `/status` | Saúde do sistema e provedor ativo |
+| `/review [arquivos]` | Revisão estrita dos arquivos escolhidos, com as seções de regra mais relevantes (via RAG). Aceita arquivos, pastas e globs: `/review src/`, `/review "src/**/*.py"`. Sem argumentos, abre um menu |
+| `/deep-review` | Envia **todo o repositório** + regras ativas ao provedor (Ollama ou nuvem). Mostra o tamanho estimado, avisa se passar da janela de contexto do modelo e pede confirmação |
+| `/setup` | Configura provedor, chave de API, modelo (lista os modelos disponíveis; no Ollama, oferece o `pull`) e idioma das respostas |
+| `/status` | Provedor, modelo, janela de contexto, idioma, andamento da indexação e regras desativadas |
 | `/refresh` | Sincroniza o banco vetorial com os arquivos do projeto |
-| `/rebuild` | Reconstruir banco vetorial do zero |
-| `/rule add` | Adicionar regra ou anti-pattern customizado (local ou global) |
+| `/rebuild` | Reconstrói o banco vetorial do zero |
+| `/rule add` | Adiciona regra ou anti-pattern customizado (local ou global) |
+| `/rule list` | Lista as regras, os IDs das seções e o que está ativo no projeto |
+| `/rule disable <nome\|ID>` | Desativa neste projeto uma regra inteira (`/rule disable ddd`) ou só uma seção (`/rule disable SOLID-OCP`). `/rule enable` reativa |
+| `/rule remove <nome>` | Apaga uma regra local ou global (as embutidas só podem ser desativadas) |
 | `/clear` | Limpa a tela do terminal |
 | `/reset` | Apaga o histórico de conversa do projeto |
 | `/exit`, `/quit` | Encerrar e salvar histórico |
 
+No chat, `@arquivo` inclui o arquivo inteiro na pergunta (também vale `@pasta/` e `@"glob"`): `por que @src/app.py importa o banco?`. Depois de um `/review`, os arquivos revisados continuam disponíveis ao chat até o próximo review ou `/reset`, para perguntas como "como ficaria a correção do problema 2?".
+
+**Tab** completa comandos, caminhos (no `/review` e depois de `@`) e nomes de regras.
+
+Na linha de comando: `goodfella --version` e `goodfella --help`.
+
+### Regras
+
+As regras embutidas (SOLID, Clean Architecture, Hexagonal, DDD, God Class, Acoplamento, Domínio Anêmico) são divididas em seções com ID (ex: `SOLID-SRP`, `GOD-CLASS`). Cada seção traz a gravidade padrão, como detectar, o que **não** é violação e a correção; cada arquivo diz a que código se aplica. O review cita a regra violada pelo ID.
+
+Regras próprias são arquivos Markdown em `~/.goodfella_rules/` (globais) ou `.goodfella/rules/` (do projeto); anti-patterns ficam numa subpasta `anti_patterns/`. Texto livre funciona; para buscar e desativar por seção, use o mesmo formato:
+
+```markdown
+# Minha Regra
+**Aplica-se a:** ...
+**Não se aplica a:** ...
+
+## MINHA-REGRA · Nome curto
+**Gravidade padrão:** MÉDIA
+**Detectar:** ...
+**Não é violação:** ...
+**Correção:** ...
+```
+
 ### Configuração
 
 - Provedor, modelos e chaves: `~/.goodfella_config` (JSON). Use `ollama_num_ctx` (padrão `8192`) para ajustar a janela de contexto do Ollama.
-- Embeddings do RAG: por padrão usa o modelo ONNX `all-MiniLM-L6-v2` (~90 MB), que é **baixado da internet na primeira execução** para `~/.cache/chroma` (depois funciona offline; quem já o tinha baixado não baixa de novo). Para ficar 100% local e com melhor suporte a português, rode `ollama pull nomic-embed-text` e configure `"embedding": {"provider": "ollama", "model": "nomic-embed-text"}`. Cada configuração usa uma coleção própria; use `/refresh` após trocar.
+- Idioma das respostas: `"language"` no `~/.goodfella_config` (o `/setup` pergunta; padrão `português`).
+- Janela de contexto: o Goodfella conhece a das famílias de modelo mais comuns e avisa quando um prompt não cabe. Para outro modelo, informe-a em `"context_windows": {"nome-do-modelo": 32000}`.
+- Por projeto: `.goodfella/config.toml` guarda as regras desativadas (`[rules] disabled = [...]`, escrito pelo `/rule disable`) e pode sobrepor o idioma (`language = "English"`).
+- Embeddings do RAG: por padrão usa o modelo ONNX multilíngue `multilingual-e5-small` (~135 MB), que é **baixado da internet na primeira execução**, com barra de progresso, para `~/.cache/goodfella/models` (depois funciona offline). Por ser multilíngue, perguntas em português encontram código escrito em inglês. Para usar o Ollama no lugar dele, rode `ollama pull nomic-embed-text` e configure `"embedding": {"provider": "ollama", "model": "nomic-embed-text"}`. Cada configuração usa uma coleção própria; use `/refresh` após trocar.
+- Indexação: roda em segundo plano ao abrir o chat; `/review` e os comandos que escrevem no banco esperam ela terminar. Lockfiles (`package-lock.json`, `pnpm-lock.yaml`...), código minificado (`*.min.js`) e arquivos acima de 200 KB não são indexados nem entram no `/deep-review`.
 - Chaves de API: podem vir de variáveis de ambiente (`OPENAI_API_KEY`, `GEMINI_API_KEY`/`GOOGLE_API_KEY`, `ANTHROPIC_API_KEY`, `DEEPSEEK_API_KEY`), que têm precedência sobre o arquivo. O `~/.goodfella_config` é gravado com permissão `0600`.
 - Logs: falhas recuperáveis (RAG indisponível, arquivos ilegíveis, histórico corrompido) são registradas em `.goodfella/goodfella.log` do projeto.
 - Limite de indexação: `max_index_files` (padrão `5000`).
-- Regras globais: `~/.goodfella_rules/` · regras do projeto: `.goodfella/rules/`.
 
 ## Stack Técnica
 

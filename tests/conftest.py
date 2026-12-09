@@ -6,7 +6,7 @@ Fixtures globais da suíte.
    das variáveis de ambiente. Sem isso, o resultado dependia de quem rodava a suíte
    (ex: um config apontando para Gemini mudava as mensagens de erro do REPL).
 
-2. Embeddings leves: o modelo ONNX padrão (all-MiniLM-L6-v2) domina o tempo da suíte. Por
+2. Embeddings leves: o modelo ONNX padrão (multilingual-e5-small) domina o tempo da suíte. Por
    padrão os testes usam uma embedding lexical determinística (bag-of-words com
    hashing), suficiente para recuperar documentos que compartilham termos com a
    consulta. Testes que dependem de semântica real usam @pytest.mark.real_embeddings.
@@ -21,7 +21,7 @@ from typing import List
 import pytest
 
 # Importa o módulo de embeddings antes de qualquer patch de Path.home(): o cache do modelo
-# (~/.cache/chroma) é resolvido na importação e deve continuar apontando para o HOME real,
+# (~/.cache/goodfella/models) é resolvido na importação e deve continuar apontando para o HOME real,
 # senão cada teste com embeddings reais baixaria o modelo (~80 MB) de novo.
 import goodfella.rag.embeddings  # noqa: F401
 

@@ -27,13 +27,14 @@ jobs:
       - name: Install dependencies
         run: uv sync --all-extras --dev --locked
 
-      # Modelo ONNX de embeddings (~80 MB, no cache ~/.cache/chroma), usado pelos testes marcados com real_embeddings
+      # Modelo ONNX de embeddings (~135 MB em ~/.cache/goodfella/models), usado pelos testes marcados
+      # com real_embeddings. A chave segue o módulo que fixa a revisão e os SHA256 do modelo.
       - name: Cache ONNX embedding model
         uses: actions/cache@v6
         with:
-          path: ~/.cache/chroma
-          key: chroma-onnx-${{ runner.os }}-${{ hashFiles('uv.lock') }}
-          restore-keys: chroma-onnx-${{ runner.os }}-
+          path: ~/.cache/goodfella/models
+          key: goodfella-onnx-${{ runner.os }}-${{ hashFiles('src/goodfella/rag/embeddings.py') }}
+          restore-keys: goodfella-onnx-${{ runner.os }}-
 
       - name: Run pytest
         run: uv run --locked pytest

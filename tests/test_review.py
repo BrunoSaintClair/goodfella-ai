@@ -34,13 +34,13 @@ class TestReviewHelpers:
         assert "classes: SimpleService" in signals
         assert "god class" not in signals
 
-        # 2. Possível God Class (mais de 10 métodos)
-        methods = "\n".join([f"    def method_{i}(self):\n        pass" for i in range(12)])
+        # 2. Possível God Class: mais de 20 métodos públicos, o limite do god_class.md
+        methods = "\n".join([f"    def method_{i}(self):\n        pass" for i in range(21)])
         code_god = f"class HugeManager:\n{methods}\n"
         signals_god = extract_code_signals(code_god)
         assert "classes: HugeManager" in signals_god
         assert "possível god class" in signals_god
-        assert "12 métodos" in signals_god
+        assert "21 métodos públicos" in signals_god
 
         # 3. Múltiplas classes
         code_multi = (
@@ -59,7 +59,7 @@ class TestReviewHelpers:
         assert "funções: calculate_total, format_currency" in signals
 
     def test_extract_code_signals_imports(self):
-        # Mais de 8 imports indica alto acoplamento
+        # 10+ imports indica alto acoplamento (mesmo limite do god_class.md)
         code_imports = "\n".join([f"import lib_{i}" for i in range(10)]) + "\n\nx = 1\n"
         signals = extract_code_signals(code_imports)
         assert "10 imports (alto acoplamento)" in signals
@@ -111,21 +111,33 @@ class TestReviewHelpers:
             is_deep=False,
         )
 
-        # Regras de escopo restrito (Zero Hallucination)
-        assert "ATENÇÃO: Analise EXCLUSIVAMENTE os arquivos listados: `src/user.py`" in prompt
-        assert "NÃO mencione, cite ou invente nomes de arquivos" in prompt
-        assert "ZERO ALUCINAÇÃO" in prompt
-        assert "AGRUPE PROBLEMAS" in prompt
-        assert "NÃO DESOBEDEÇA O FORMATO" in prompt
+        # Escopo restrito: só os arquivos enviados podem ser citados
+        assert "analise somente os arquivos enviados: `src/user.py`" in prompt
+        assert "dependência externa" in prompt
+        # Instruções positivas: o que fazer, incluindo "código bom" como resultado válido
+        assert "Aplique a regra só quando o código estiver dentro do escopo dela" in prompt
+        assert "descreva-o uma vez e cite todos os trechos" in prompt
+        assert "tão válido quanto encontrar problemas" in prompt
+        # Sem instruções gritadas em caixa alta (o formato antigo)
+        assert "ZERO ALUCINAÇÃO" not in prompt
+        assert "NÃO DESOBEDEÇA" not in prompt
+
+        # Escala de gravidade definida
+        assert "- ALTA:" in prompt and "- MÉDIA:" in prompt and "- BAIXA:" in prompt
 
         # Formato de resposta Markdown obrigatório
         assert "## Veredito" in prompt
         assert "## Problemas" in prompt
-        assert "### <NÍVEL DE GRAVIDADE> <Nome do Problema>" in prompt
-        assert "- **Arquivo:** <nome_do_arquivo>:L<linha>" in prompt
-        assert "- **Regra Violada:** <Nome da regra>" in prompt
-        assert "- **Problema:** <Descrição do problema>" in prompt
-        assert "- **Correção:** <Sugestão de correção>" in prompt
+        assert "### <ALTA|MÉDIA|BAIXA> <título curto do problema>" in prompt
+        assert "- **Arquivo:** <caminho>:L<linha ou intervalo>" in prompt
+        assert "- **Regra Violada:** <ID da seção da regra" in prompt
+        assert "- **Problema:**" in prompt
+        assert "- **Correção:**" in prompt
+        assert "Nenhum problema estrutural encontrado" in prompt
+
+        # Exemplo preenchido, citando a regra pelo ID
+        assert "EXEMPLO DE RESPOSTA" in prompt
+        assert "- **Regra Violada:** COUPLING-CONCRETE" in prompt
 
         # Código e contexto injetados
         assert "--- Arquivo: src/user.py ---" in prompt
@@ -143,9 +155,13 @@ class TestReviewHelpers:
             is_deep=True,
         )
 
-        assert "Você tem acesso ao código-fonte INTEGRAL do projeto." in prompt
-        assert "cross-file" in prompt
-        assert "ATENÇÃO: Analise EXCLUSIVAMENTE" not in prompt
+        assert "você recebeu o código-fonte completo do projeto" in prompt
+        assert "problemas entre módulos" in prompt
+        assert "analise somente os arquivos enviados" not in prompt
+
+    def test_build_review_prompt_uses_configured_language(self):
+        prompt = build_review_prompt(["--- Arquivo: a.py ---\n1: x = 1"], "", ["a.py"], language="English")
+        assert "Responda em English." in prompt
 
 
 class TestHandleReviewInteractive:
@@ -365,11 +381,9 @@ class TestAntiPatternDetectionAndQuality:
         # 4. Valida se o prompt exige estritamente a estrutura definida no critério de sucesso
         assert "## Veredito" in sys_prompt
         assert "## Problemas" in sys_prompt
-        assert "### <NÍVEL DE GRAVIDADE> <Nome do Problema>" in sys_prompt
-        assert "- **Arquivo:** <nome_do_arquivo>:L<linha>" in sys_prompt
-        assert "- **Regra Violada:** <Nome da regra>" in sys_prompt
-        assert "- **Problema:** <Descrição do problema>" in sys_prompt
-        assert "- **Correção:** <Sugestão de correção>" in sys_prompt
+        assert "### <ALTA|MÉDIA|BAIXA> <título curto do problema>" in sys_prompt
+        assert "- **Arquivo:** <caminho>:L<linha ou intervalo>" in sys_prompt
+        assert "- **Regra Violada:**" in sys_prompt
 
     def test_strict_report_format_conformance(self):
         """Valida se uma resposta típica de LLM adere exatamente ao schema esperado pelo teste 5.3."""
@@ -461,9 +475,9 @@ class TestDeepReview:
         assert user_msg == "/deep-review"
         assert sys_prompt is not None
 
-        # Valida flag is_deep (cross-file e acesso integral)
-        assert "Você tem acesso ao código-fonte INTEGRAL do projeto." in sys_prompt
-        assert "cross-file" in sys_prompt
+        # Valida flag is_deep (código completo e análise entre módulos)
+        assert "você recebeu o código-fonte completo do projeto" in sys_prompt
+        assert "problemas entre módulos" in sys_prompt
 
         # Valida inclusão dos arquivos válidos numerados
         assert "--- Arquivo: src/app.py ---" in sys_prompt
@@ -498,7 +512,9 @@ class TestDeepReview:
         assert "arquivos e ~" in printed_messages
         assert "tokens" in printed_messages
         assert "altos custos" in printed_messages
-        assert "Prompt Caching" in printed_messages
+        # A dica de Prompt Caching saiu: o deep-review é uma chamada única e o histórico
+        # não guarda o código, então não há nada que o cache aproveite
+        assert "Prompt Caching" not in printed_messages
 
 
 class TestReviewDeduplicationAndChatIsolation:
@@ -566,6 +582,6 @@ class TestReviewDeduplicationAndChatIsolation:
         history_file = tmp_path / GOODFELLA_DIR / "chat_history.json"
         assert history_file.exists()
         raw_json = history_file.read_text(encoding="utf-8")
-        assert "ZERO ALUCINAÇÃO" not in raw_json
+        assert "COMO REVISAR" not in raw_json
         assert "=== REGRA:" not in raw_json
 

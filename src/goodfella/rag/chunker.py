@@ -4,13 +4,12 @@ Pipeline de divisão de textos (Chunking) e indexação no banco vetorial.
 
 import os
 from pathlib import Path
-from typing import Dict, List, Union
+from typing import Dict, Iterator, List, Optional, Tuple, Union
 
 from langchain_text_splitters import Language, RecursiveCharacterTextSplitter
 
-from goodfella.core.constants import DEFAULT_CHUNK_SIZE, DEFAULT_CHUNK_OVERLAP
 from goodfella.core.logs import get_logger
-from goodfella.rag.db import get_client, get_collection
+from goodfella.rag.db import get_chunk_settings, get_client, get_collection, get_index_format
 from goodfella.rag.sync import (
     load_skipped_files,
     resolve_workspace_dir,
@@ -43,24 +42,49 @@ EXTENSION_TO_LANGUAGE = {
     ".html": Language.HTML,
 }
 
-def get_splitter_for_file(file_path: Path) -> RecursiveCharacterTextSplitter:
+def get_splitter_for_file(
+    file_path: Path,
+    chunk_size: Optional[int] = None,
+    chunk_overlap: Optional[int] = None,
+) -> RecursiveCharacterTextSplitter:
     """
     Retorna o text splitter otimizado para a linguagem do arquivo.
     Se não for uma linguagem conhecida, faz o fallback para o divisor genérico.
+    Sem tamanho informado, usa o adequado ao modelo de embeddings ativo.
     """
+    if chunk_size is None or chunk_overlap is None:
+        default_size, default_overlap = get_chunk_settings()
+        chunk_size = default_size if chunk_size is None else chunk_size
+        chunk_overlap = default_overlap if chunk_overlap is None else chunk_overlap
+
     ext = file_path.suffix.lower()
     
     if ext in EXTENSION_TO_LANGUAGE:
         return RecursiveCharacterTextSplitter.from_language(
             language=EXTENSION_TO_LANGUAGE[ext],
-            chunk_size=DEFAULT_CHUNK_SIZE,
-            chunk_overlap=DEFAULT_CHUNK_OVERLAP
+            chunk_size=chunk_size,
+            chunk_overlap=chunk_overlap
         )
         
     return RecursiveCharacterTextSplitter(
-        chunk_size=DEFAULT_CHUNK_SIZE,
-        chunk_overlap=DEFAULT_CHUNK_OVERLAP
+        chunk_size=chunk_size,
+        chunk_overlap=chunk_overlap
     )
+
+def chunk_line_ranges(content: str, chunks: List[str]) -> Iterator[Tuple[int, int]]:
+    """
+    (primeira, última) linha de cada trecho no arquivo, contadas a partir de 1, para o chat citar a origem.
+    Os trechos aparecem em ordem e se sobrepõem; cada um é procurado a partir do início do anterior.
+    """
+    search_from = 0
+    for chunk in chunks:
+        start = content.find(chunk, search_from)
+        if start == -1:  # não deveria acontecer (o splitter só recorta); sem posição, sem linhas
+            yield 0, 0
+            continue
+        search_from = start + 1
+        first_line = content.count("\n", 0, start) + 1
+        yield first_line, first_line + chunk.count("\n")
 
 def index_files(files: List[Path], workspace_dir: Union[Path, str] = None) -> None:
     """
@@ -82,6 +106,10 @@ def index_files(files: List[Path], workspace_dir: Union[Path, str] = None) -> No
     # Arquivos sem conteúdo indexável (vazios/não-UTF-8): registrados para o sync não relê-los
     skipped_now: Dict[str, float] = {}
     attempted: List[str] = []
+    # Lidos uma vez só. O formato vai em cada trecho: o sync reindexa os arquivos
+    # cujos trechos foram gerados com outro tamanho ou sem algum metadado atual
+    chunk_size, chunk_overlap = get_chunk_settings()
+    index_format = get_index_format()
     
     for file_path in files:
         file_path = Path(file_path).absolute()
@@ -95,14 +123,14 @@ def index_files(files: List[Path], workspace_dir: Union[Path, str] = None) -> No
                 skipped_now[abs_path] = file_path.stat().st_mtime
                 continue
                 
-            splitter = get_splitter_for_file(file_path)
+            splitter = get_splitter_for_file(file_path, chunk_size, chunk_overlap)
             chunks = splitter.split_text(content)
             
             mtime = file_path.stat().st_mtime
             # relpath não falha para arquivos fora do workspace (ex: symlinks), ao contrário de relative_to
             rel_path = os.path.relpath(abs_path, workspace_dir)
             
-            for i, chunk in enumerate(chunks):
+            for i, (chunk, (start_line, end_line)) in enumerate(zip(chunks, chunk_line_ranges(content, chunks))):
                 chunk_id = f"{abs_path}::{i}"
                 
                 docs_to_add.append(chunk)
@@ -110,7 +138,10 @@ def index_files(files: List[Path], workspace_dir: Union[Path, str] = None) -> No
                     "file_path": abs_path,
                     "relative_path": rel_path,
                     "mtime": mtime,
-                    "chunk_index": i
+                    "chunk_index": i,
+                    "start_line": start_line,
+                    "end_line": end_line,
+                    "index_format": index_format,
                 })
                 ids_to_add.append(chunk_id)
                 

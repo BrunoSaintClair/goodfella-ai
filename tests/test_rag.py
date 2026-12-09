@@ -230,10 +230,10 @@ class TestEmbeddingConfig:
         save_config({**DEFAULT_CONFIG, "embedding": embedding})
 
     @pytest.mark.real_embeddings  # verifica o padrão de produção (None = ONNX embutido)
-    def test_default_keeps_legacy_collection(self, tmp_path, monkeypatch):
+    def test_default_uses_its_own_collection(self, tmp_path, monkeypatch):
         from goodfella.rag.db import get_collection_name, get_embedding_function
         monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path)
-        assert get_collection_name() == "goodfella_codebase"
+        assert get_collection_name() == "goodfella_codebase__multilingual-e5-small"
         assert get_embedding_function() is None
 
     def test_ollama_embedding_uses_separate_collection(self, tmp_path, monkeypatch):
@@ -251,3 +251,83 @@ class TestEmbeddingConfig:
         self._cfg(tmp_path, monkeypatch, {"provider": "ollama"})
         s = get_embedding_settings()
         assert s["model"] == "nomic-embed-text" and s["url"].startswith("http")
+
+
+class TestChunkSize:
+    """
+    Trechos maiores do que o modelo de embeddings lê perdem o final. O formato dos trechos
+    (tamanho e metadados) fica gravado em cada um, e mudá-lo reindexa o projeto sem /rebuild.
+    """
+
+    def test_chunks_fit_the_default_embedding_model(self):
+        from goodfella.rag.db import get_chunk_settings
+        size, overlap = get_chunk_settings()
+        assert size <= 1000 and 0 < overlap < size  # 1000 caracteres de código: até ~510 tokens (o e5 lê 512)
+
+    def test_indexed_chunks_respect_size_and_record_it(self, tmp_path: Path, monkeypatch):
+        from goodfella.rag.db import get_chunk_settings, get_index_format
+        monkeypatch.chdir(tmp_path)
+        init_environment()
+        body = "\n\n".join(f"def func_{i}(value):\n    return value * {i} + {i}" for i in range(80))
+        (tmp_path / "big.py").write_text(body)
+
+        run_indexing_pipeline(tmp_path)
+
+        size, _ = get_chunk_settings()
+        data = get_collection(get_client()).get(where={"relative_path": "big.py"})
+        assert len(data["ids"]) > 1
+        assert all(len(doc) <= size for doc in data["documents"])
+        assert all(meta["index_format"] == get_index_format() for meta in data["metadatas"])
+
+    def test_changing_chunk_size_reindexes_unchanged_files_once(self, tmp_path: Path, monkeypatch):
+        """Bases criadas com o tamanho antigo (ou sem o campo) são refeitas sem precisar de /rebuild."""
+        import goodfella.rag.db as rag_db
+        monkeypatch.chdir(tmp_path)
+        init_environment()
+        body = "\n\n".join(f"def func_{i}(value):\n    return value * {i} + {i}" for i in range(80))
+        (tmp_path / "big.py").write_text(body)
+        (tmp_path / "small.py").write_text("x = 1\n")
+
+        monkeypatch.setattr(rag_db, "DEFAULT_CHUNK_SIZE", 1000)
+        assert run_indexing_pipeline(tmp_path) == 2
+        col = get_collection(get_client())
+        old_ids = set(col.get(where={"relative_path": "big.py"})["ids"])
+
+        monkeypatch.setattr(rag_db, "DEFAULT_CHUNK_SIZE", 400)
+        monkeypatch.setattr(rag_db, "DEFAULT_CHUNK_OVERLAP", 60)
+        assert run_indexing_pipeline(tmp_path) == 2  # mesmo mtime, tamanho diferente
+        data = col.get(where={"relative_path": "big.py"})
+        assert len(data["ids"]) > len(old_ids)
+        assert all(len(doc) <= 400 for doc in data["documents"])
+        assert all(meta["index_format"].endswith(":400:60") for meta in data["metadatas"])
+
+        assert run_indexing_pipeline(tmp_path) == 0  # e só uma vez
+
+    def test_chunks_without_recorded_format_are_reindexed(self, tmp_path: Path, monkeypatch):
+        """Índices de versões anteriores não têm o formato (nem as linhas) nos metadados."""
+        monkeypatch.chdir(tmp_path)
+        init_environment()
+        (tmp_path / "app.py").write_text("def main():\n    return 1\n")
+        run_indexing_pipeline(tmp_path)
+
+        col = get_collection(get_client())
+        data = col.get()
+        legacy = [{k: v for k, v in m.items() if k not in ("index_format", "start_line", "end_line")}
+                  for m in data["metadatas"]]
+        col.upsert(ids=data["ids"], documents=data["documents"], metadatas=legacy)
+
+        assert run_indexing_pipeline(tmp_path) == 1
+        assert run_indexing_pipeline(tmp_path) == 0
+
+    def test_rule_chunks_respect_size(self, tmp_path: Path, monkeypatch):
+        from goodfella.knowledge.rules import sync_rules
+        from goodfella.rag.db import get_chunk_settings
+        monkeypatch.chdir(tmp_path)
+        init_environment()
+
+        sync_rules(tmp_path)
+
+        size, _ = get_chunk_settings()
+        rules = get_collection(get_client()).get(where={"is_rule": True})
+        assert rules["documents"]
+        assert all(len(doc) <= size for doc in rules["documents"])
