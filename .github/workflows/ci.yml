@@ -27,8 +27,8 @@ jobs:
       - name: Install dependencies
         run: uv sync --all-extras --dev --locked
 
-      # Modelo ONNX de embeddings do Chroma (~80 MB), usado pelos testes marcados com real_embeddings
-      - name: Cache Chroma embedding model
+      # Modelo ONNX de embeddings (~80 MB, no cache ~/.cache/chroma), usado pelos testes marcados com real_embeddings
+      - name: Cache ONNX embedding model
         uses: actions/cache@v6
         with:
           path: ~/.cache/chroma

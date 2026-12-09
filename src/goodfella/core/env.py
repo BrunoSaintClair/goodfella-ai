@@ -27,7 +27,7 @@ def _gitignore_covers_goodfella(lines: List[str]) -> bool:
     from pathspec import GitIgnoreSpec
 
     spec = GitIgnoreSpec.from_lines(lines)
-    return spec.match_file(f"{GOODFELLA_DIR}/") or spec.match_file(f"{GOODFELLA_DIR}/chroma_db/chroma.sqlite3")
+    return spec.match_file(f"{GOODFELLA_DIR}/") or spec.match_file(f"{GOODFELLA_DIR}/vector_db/vectors.sqlite3")
 
 def init_environment() -> None:
     """

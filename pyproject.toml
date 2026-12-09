@@ -20,22 +20,30 @@ classifiers = [
 ]
 
 dependencies = [
-    "langchain>=0.3",
-    "langchain-community>=0.3",
     "langchain-core>=0.3",
     "langchain-text-splitters>=0.3",
     "langchain-ollama>=0.3",
-    "langchain-openai>=0.3",
-    "langchain-google-genai>=2.0",
-    "langchain-anthropic>=0.3",
-    "chromadb>=0.5",
+    "ollama>=0.4",
+    # Banco vetorial embutido (rag/store.py) e embeddings padrão (rag/embeddings.py)
+    "numpy>=1.24",
+    "onnxruntime>=1.17",
+    "tokenizers>=0.15",
     "rich>=13.0",
-    "prompt-toolkit>=3.0",
-    "pydantic>=2.0",
-    "pydantic-settings>=2.0",
-    "python-dotenv>=1.0",
     "questionary>=2.1.1",
     "pathspec>=1.1.1",
+]
+
+# Provedores pagos são opcionais: quem usa só o Ollama não instala os SDKs de todos.
+# Ex: pip install "goodfella[openai]"  |  pipx inject goodfella langchain-openai
+[project.optional-dependencies]
+openai = ["langchain-openai>=0.3"]
+deepseek = ["langchain-openai>=0.3"]
+anthropic = ["langchain-anthropic>=0.3"]
+gemini = ["langchain-google-genai>=2.0"]
+all = [
+    "langchain-openai>=0.3",
+    "langchain-anthropic>=0.3",
+    "langchain-google-genai>=2.0",
 ]
 
 [project.urls]

@@ -6,7 +6,7 @@ Fixtures globais da suíte.
    das variáveis de ambiente. Sem isso, o resultado dependia de quem rodava a suíte
    (ex: um config apontando para Gemini mudava as mensagens de erro do REPL).
 
-2. Embeddings leves: o modelo ONNX padrão do Chroma domina o tempo da suíte. Por
+2. Embeddings leves: o modelo ONNX padrão (all-MiniLM-L6-v2) domina o tempo da suíte. Por
    padrão os testes usam uma embedding lexical determinística (bag-of-words com
    hashing), suficiente para recuperar documentos que compartilham termos com a
    consulta. Testes que dependem de semântica real usam @pytest.mark.real_embeddings.
@@ -16,15 +16,14 @@ import hashlib
 import math
 import re
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import List
 
 import pytest
-from chromadb.api.types import Documents, EmbeddingFunction, Embeddings
 
-# Importa o módulo do ONNX antes de qualquer patch de Path.home(): o cache do modelo
+# Importa o módulo de embeddings antes de qualquer patch de Path.home(): o cache do modelo
 # (~/.cache/chroma) é resolvido na importação e deve continuar apontando para o HOME real,
 # senão cada teste com embeddings reais baixaria o modelo (~80 MB) de novo.
-import chromadb.utils.embedding_functions.onnx_mini_lm_l6_v2  # noqa: F401
+import goodfella.rag.embeddings  # noqa: F401
 
 from goodfella.core.config import API_KEY_ENV_VARS
 import goodfella.rag.db as rag_db
@@ -39,13 +38,10 @@ def _tokens(text: str) -> List[str]:
     return [t.lower() for word in _TOKEN_RE.findall(text) for t in _CAMEL_RE.split(word) if t]
 
 
-class LexicalTestEmbeddingFunction(EmbeddingFunction[Documents]):
+class LexicalTestEmbeddingFunction:
     """Embedding determinística por hashing de termos, só para testes."""
 
-    def __init__(self) -> None:
-        pass
-
-    def __call__(self, input: Documents) -> Embeddings:
+    def __call__(self, input: List[str]) -> List[List[float]]:
         vectors = []
         for text in input:
             vector = [0.0] * _DIMENSIONS
@@ -64,17 +60,10 @@ class LexicalTestEmbeddingFunction(EmbeddingFunction[Documents]):
     def name() -> str:
         return "goodfella-lexical-test"
 
-    def get_config(self) -> Dict[str, Any]:
-        return {}
-
-    @staticmethod
-    def build_from_config(config: Dict[str, Any]) -> "LexicalTestEmbeddingFunction":
-        return LexicalTestEmbeddingFunction()
-
 
 def pytest_configure(config: pytest.Config) -> None:
     config.addinivalue_line(
-        "markers", "real_embeddings: usa o modelo de embeddings real do Chroma (ONNX) em vez do lexical de teste"
+        "markers", "real_embeddings: usa o modelo de embeddings real (ONNX) em vez do lexical de teste"
     )
 
 
@@ -101,7 +90,7 @@ def lexical_embeddings(request: pytest.FixtureRequest, monkeypatch: pytest.Monke
 
     def get_embedding_function():
         embedding_function = original()
-        # Só substitui o padrão do Chroma (None); a configuração "ollama" continua testável
+        # Só substitui o padrão (None); a configuração "ollama" continua testável
         return LexicalTestEmbeddingFunction() if embedding_function is None else embedding_function
 
     monkeypatch.setattr(rag_db, "get_embedding_function", get_embedding_function)

@@ -9,8 +9,8 @@ O Goodfella analisa códigos, detecta violações de princípios (SOLID, Clean A
 ## Características
 
 - 🔒 **Local-First** — Processamento padrão 100% local via Ollama
-- ☁️ **Multi-Provedor** — Suporte a OpenAI, Anthropic, Gemini e DeepSeek
-- 🧠 **RAG Inteligente** — Base vetorial com ChromaDB embutido
+- ☁️ **Multi-Provedor** — Suporte a OpenAI, Anthropic, Gemini e DeepSeek (instalação opcional)
+- 🧠 **RAG Inteligente** — Base vetorial embutida e leve (SQLite + embeddings ONNX locais)
 - 📂 **Isolamento por Projeto** — Contextos independentes por diretório
 - 💬 **Chat Interativo** — REPL fluido no terminal com Rich
 
@@ -26,6 +26,18 @@ pipx install goodfella
 ```bash
 pip install goodfella
 ```
+
+A instalação padrão é enxuta e já inclui tudo para o uso local com o **Ollama**. Os provedores em nuvem são opcionais, para que ninguém precise baixar os SDKs de serviços que não usa. Instale só o que for usar:
+
+| Provedor | Com `pipx` | Com `pip` |
+| :--- | :--- | :--- |
+| OpenAI | `pipx inject goodfella langchain-openai` | `pip install "goodfella[openai]"` |
+| DeepSeek | `pipx inject goodfella langchain-openai` | `pip install "goodfella[deepseek]"` |
+| Anthropic | `pipx inject goodfella langchain-anthropic` | `pip install "goodfella[anthropic]"` |
+| Gemini | `pipx inject goodfella langchain-google-genai` | `pip install "goodfella[gemini]"` |
+| Todos | `pipx install "goodfella[all]"` | `pip install "goodfella[all]"` |
+
+Se você escolher no `/setup` um provedor que não está instalado, o Goodfella avisa e mostra o comando acima.
 
 ## Uso
 
@@ -75,7 +87,7 @@ Inicie o Goodfella normalmente e digite o comando `/setup`. Um menu interativo g
 ### Configuração
 
 - Provedor, modelos e chaves: `~/.goodfella_config` (JSON). Use `ollama_num_ctx` (padrão `8192`) para ajustar a janela de contexto do Ollama.
-- Embeddings do RAG: por padrão usa o modelo ONNX embutido do Chroma, que é **baixado da internet na primeira execução** (depois funciona offline). Para ficar 100% local e com melhor suporte a português, rode `ollama pull nomic-embed-text` e configure `"embedding": {"provider": "ollama", "model": "nomic-embed-text"}`. Cada configuração usa uma coleção própria; use `/refresh` após trocar.
+- Embeddings do RAG: por padrão usa o modelo ONNX `all-MiniLM-L6-v2` (~90 MB), que é **baixado da internet na primeira execução** para `~/.cache/chroma` (depois funciona offline; quem já o tinha baixado não baixa de novo). Para ficar 100% local e com melhor suporte a português, rode `ollama pull nomic-embed-text` e configure `"embedding": {"provider": "ollama", "model": "nomic-embed-text"}`. Cada configuração usa uma coleção própria; use `/refresh` após trocar.
 - Chaves de API: podem vir de variáveis de ambiente (`OPENAI_API_KEY`, `GEMINI_API_KEY`/`GOOGLE_API_KEY`, `ANTHROPIC_API_KEY`, `DEEPSEEK_API_KEY`), que têm precedência sobre o arquivo. O `~/.goodfella_config` é gravado com permissão `0600`.
 - Logs: falhas recuperáveis (RAG indisponível, arquivos ilegíveis, histórico corrompido) são registradas em `.goodfella/goodfella.log` do projeto.
 - Limite de indexação: `max_index_files` (padrão `5000`).
@@ -85,7 +97,8 @@ Inicie o Goodfella normalmente e digite o comando `/setup`. Um menu interativo g
 
 - **Python** + **uv**
 - **LangChain** — Orquestração de IA
-- **ChromaDB** — Banco vetorial embutido
+- **SQLite + NumPy** — Banco vetorial embutido (busca exata por similaridade de cosseno)
+- **ONNX Runtime** — Embeddings locais
 - **Rich** — Interface de terminal
 - **Ollama** — LLM local (padrão)
 

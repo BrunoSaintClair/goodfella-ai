@@ -25,8 +25,8 @@ def resolve_workspace_dir(workspace_dir: Union[Path, str, None]) -> Path:
 def mtime_changed(current: float, previous: float) -> bool:
     """
     Diferença em qualquer direção (não só ">"): restaurar backup, extrair tar ou `cp -p`
-    mudam o conteúdo com mtime mais antigo. A tolerância compensa o arredondamento
-    do float pelo Chroma (~1e-7 s), que senão reindexaria arquivos intactos a cada sync.
+    mudam o conteúdo com mtime mais antigo. A tolerância absorve arredondamentos do float
+    ao gravar/ler o mtime (o ChromaDB, usado antes, perdia ~1e-7 s), que reindexariam arquivos intactos.
     """
     return abs(current - previous) > MTIME_TOLERANCE_SECONDS
 
@@ -69,7 +69,7 @@ class WorkspaceTooLargeError(Exception):
 def get_indexed_files_mtime(collection) -> Dict[str, float]:
     """
     Retorna um dicionário mapeando o caminho absoluto do arquivo 
-    para o seu timestamp de modificação (mtime) registrado no ChromaDB.
+    para o seu timestamp de modificação (mtime) registrado no banco vetorial.
     """
     result = collection.get(include=["metadatas"])
     metadatas = result.get("metadatas", [])
@@ -111,7 +111,7 @@ def sync_workspace(workspace_dir: Union[Path, str] = None) -> List[Path]:
         except FileNotFoundError:
             pass 
             
-    # 2. Resgata o mapa de arquivos que já existem no ChromaDB
+    # 2. Resgata o mapa de arquivos que já existem no banco vetorial
     indexed_files = get_indexed_files_mtime(collection)
 
     # Arquivos já vistos sem conteúdo indexável; descarta os que sumiram do disco
@@ -145,10 +145,10 @@ def sync_workspace(workspace_dir: Union[Path, str] = None) -> List[Path]:
                 files_to_index.append(Path(file_path))
                 orphan_files.add(file_path)
                 
-    # 4. Remove vetores obsoletos ou órfãos do ChromaDB
+    # 4. Remove vetores obsoletos ou órfãos do banco vetorial
     if orphan_files:
         orphan_list = list(orphan_files)
-        # Apaga em lotes para não estourar a RAM do Chroma. Um .md pode ser ao mesmo tempo
+        # Apaga em lotes para limitar o tamanho de cada consulta. Um .md pode ser ao mesmo tempo
         # código do workspace e regra (ex: ~/.goodfella_rules dentro do workspace): só os
         # chunks de código são removidos aqui; as regras são geridas por sync_rules.
         batch_size = 100

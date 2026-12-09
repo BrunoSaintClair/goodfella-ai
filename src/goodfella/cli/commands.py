@@ -23,6 +23,7 @@ from goodfella.rag.db import get_client, get_collection, get_collection_name, ge
 from goodfella.rag.chunker import run_indexing_pipeline
 from goodfella.rag.sync import WorkspaceTooLargeError
 from goodfella.knowledge.rules import sync_rules, get_rules_directories
+from goodfella.llm.factory import is_provider_installed, provider_install_hint
 
 def extract_code_signals(code: str) -> str:
     """
@@ -200,6 +201,11 @@ def handle_setup() -> None:
         return
     
     config["provider"] = provider
+
+    if not is_provider_installed(provider):
+        # A configuração é salva mesmo assim: o usuário pode instalar o suporte depois
+        console.print(f"[warning]O suporte ao provedor {escape(provider)} não está instalado.[/warning]")
+        console.print(f"[info]Instale com:[/info] {escape(provider_install_hint(provider))}")
     
     current_model = config["models"].get(provider, "")
     console.print(f"[info]Atenção: O nome do modelo deve ser escrito EXATAMENTE como exigido pelo {escape(provider)}.[/info]")
@@ -238,9 +244,11 @@ def handle_status() -> None:
     if provider != "ollama":
         key_status = "[success]Configurada[/success]" if has_key else "[danger]Não Configurada[/danger]"
         console.print(f"[info]API Key ({escape(provider)}):[/info] {key_status}")
+        if not is_provider_installed(provider):
+            console.print(f"[danger]Suporte ao provedor não instalado.[/danger] Instale com: {escape(provider_install_hint(provider))}")
     
     embedding = get_embedding_settings()
-    embedding_label = "padrão do Chroma (ONNX embutido)" if embedding["provider"] != "ollama" else f"Ollama ({escape(embedding['model'])})"
+    embedding_label = "padrão (all-MiniLM-L6-v2, ONNX embutido)" if embedding["provider"] != "ollama" else f"Ollama ({escape(embedding['model'])})"
     console.print(f"[info]Embeddings:[/info] {embedding_label}")
 
     try:
@@ -472,7 +480,7 @@ def handle_rule_add() -> None:
     Inicia o fluxo do comando /rule add.
     Permite escolher o escopo (global ou local), o método de entrada
     (digitação manual ou importação de arquivo .md) e sincroniza
-    a base de regras no ChromaDB.
+    a base de regras no banco vetorial.
     """
     import tempfile
     import subprocess
@@ -631,7 +639,7 @@ def handle_rule_add() -> None:
 def handle_deep_review(cmd: str) -> Tuple[Optional[str], Optional[str]]:
     """
     Inicia o fluxo do comando /deep-review ("Curinga da Nuvem").
-    Faz o bypass do ChromaDB e carrega fisicamente todo o repositório
+    Faz o bypass do banco vetorial e carrega fisicamente todo o repositório
     mais os arquivos de regras (.md). Usa o prompt compartilhado com
     modo cross-file habilitado.
     """

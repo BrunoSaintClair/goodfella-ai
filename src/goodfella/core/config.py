@@ -16,7 +16,7 @@ DEFAULT_CONFIG = {
     "provider": "Ollama",
     "ollama_num_ctx": DEFAULT_OLLAMA_NUM_CTX,
     "max_index_files": MAX_INDEXED_FILES,
-    # Embeddings do RAG. "default" = modelo ONNX embutido do Chroma (baixado na 1ª execução);
+    # Embeddings do RAG. "default" = all-MiniLM-L6-v2 em ONNX embutido (baixado na 1ª execução);
     # "ollama" = 100% local via Ollama (requer `ollama pull <model>`).
     "embedding": {
         "provider": "default",

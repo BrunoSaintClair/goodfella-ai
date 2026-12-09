@@ -229,7 +229,7 @@ class TestEmbeddingConfig:
         monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path)
         save_config({**DEFAULT_CONFIG, "embedding": embedding})
 
-    @pytest.mark.real_embeddings  # verifica o padrão de produção (None = ONNX do Chroma)
+    @pytest.mark.real_embeddings  # verifica o padrão de produção (None = ONNX embutido)
     def test_default_keeps_legacy_collection(self, tmp_path, monkeypatch):
         from goodfella.rag.db import get_collection_name, get_embedding_function
         monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path)

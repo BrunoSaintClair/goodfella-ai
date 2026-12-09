@@ -25,9 +25,8 @@ try:
 except ImportError:
     readline = None
 
-# Suprime warnings e logs de bibliotecas de terceiros (ChromaDB, Langchain, Google GenAI, etc)
+# Suprime warnings e logs de bibliotecas de terceiros (Langchain, Google GenAI, etc)
 warnings.filterwarnings("ignore")
-logging.getLogger("chromadb").setLevel(logging.ERROR)
 logging.getLogger("httpx").setLevel(logging.ERROR)
 logging.getLogger("google_genai").setLevel(logging.ERROR)
 

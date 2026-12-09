@@ -65,7 +65,7 @@ def get_splitter_for_file(file_path: Path) -> RecursiveCharacterTextSplitter:
 def index_files(files: List[Path], workspace_dir: Union[Path, str] = None) -> None:
     """
     Lê os arquivos, quebra o conteúdo em chunks preservando a semântica 
-    e insere os vetores no ChromaDB.
+    e insere os vetores no banco vetorial.
     """
     if not files:
         return
@@ -126,8 +126,7 @@ def index_files(files: List[Path], workspace_dir: Union[Path, str] = None) -> No
             get_logger().warning("Arquivo não indexado (%s): %s", file_path, e)
             
     if docs_to_add:
-        # ChromaDB possui limites em chamadas de batching. 
-        # Lotes de 5000 são considerados seguros para ingestões locais sem estourar limites.
+        # Lotes limitam a memória usada pelos embeddings de uma vez em projetos grandes.
         batch_size = 5000
         for i in range(0, len(docs_to_add), batch_size):
             collection.upsert(

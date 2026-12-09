@@ -33,7 +33,7 @@ def get_rules_directories(workspace_dir: Union[Path, str] = None) -> List[Path]:
 def sync_rules(workspace_dir: Union[Path, str] = None) -> int:
     """
     Lê os arquivos de regras (.md) dos diretórios builtin, globais e locais, 
-    quebra-os considerando a sintaxe de Markdown e os insere no ChromaDB.
+    quebra-os considerando a sintaxe de Markdown e os insere no banco vetorial.
     
     Os chunks inseridos recebem a flag "is_rule": True em seus metadados, 
     o que permitirá que o motor de LLM priorize ou filtre exclusivamente

@@ -7,7 +7,8 @@ evitar magic strings e facilitar manutenção.
 
 # === Diretórios e Arquivos ===
 GOODFELLA_DIR = ".goodfella"
-CHROMA_DIR = "chroma_db"
+VECTOR_DB_DIR = "vector_db"
+LEGACY_CHROMA_DIR = "chroma_db"  # índice das versões que usavam ChromaDB (removido na migração)
 CHAT_HISTORY_FILE = "chat_history.json"
 CONFIG_FILE = "config.toml"
 GLOBAL_CONFIG_FILE = ".goodfella_config"

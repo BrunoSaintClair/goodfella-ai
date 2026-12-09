@@ -153,7 +153,7 @@ class TestWorkspaceLocation:
         assert run_indexing_pipeline("proj") == 2
         assert run_indexing_pipeline("proj") == 0
         assert not (tmp_path / GOODFELLA_DIR).exists()
-        assert (project / GOODFELLA_DIR / "chroma_db").is_dir()
+        assert (project / GOODFELLA_DIR / "vector_db").is_dir()
         assert get_skipped_files_path(project).is_file()
 
         relative_path = _code_collection(project).get(include=["metadatas"])["metadatas"][0]["relative_path"]
@@ -175,7 +175,7 @@ class TestCollectionNames:
         assert self._set_model("x" * 30 + "-v1") != self._set_model("x" * 30 + "-v2")
 
     @pytest.mark.parametrize("model", ["mymodel:", "modelo/", "x" * 80, "nomic-embed-text:latest"])
-    def test_generated_names_are_accepted_by_chroma(self, workspace, model):
+    def test_generated_names_are_accepted_by_the_store(self, workspace, model):
         name = self._set_model(model)
         assert name[-1].isalnum() and 3 <= len(name) <= 63
         get_client(workspace).get_or_create_collection(name)  # não pode lançar

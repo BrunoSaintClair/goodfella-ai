@@ -1,44 +1,50 @@
 """
-Configuração do banco de dados vetorial embutido (ChromaDB).
+Configuração do banco de dados vetorial embutido (SQLite + numpy, ver rag/store.py).
 """
 
 import hashlib
 import re
+import shutil
 from pathlib import Path
 from typing import Optional, Union
-import chromadb
-from chromadb.config import Settings
 
 from goodfella.core.config import load_config, DEFAULT_CONFIG
+from goodfella.core.constants import LEGACY_CHROMA_DIR, VECTOR_DB_DIR
 from goodfella.core.env import GOODFELLA_DIR
+from goodfella.core.logs import get_logger
+from goodfella.rag.embeddings import OllamaEmbeddingFunction
+from goodfella.rag.store import Collection, VectorStore
 
 def get_db_path(workspace_dir: Union[Path, str, None] = None) -> Path:
     """
-    Retorna o caminho absoluto onde o ChromaDB persistirá os dados:
-    <workspace>/.goodfella/chroma_db (workspace padrão = diretório atual).
+    Retorna o caminho absoluto onde o banco vetorial persistirá os dados:
+    <workspace>/.goodfella/vector_db (workspace padrão = diretório atual).
     O banco fica junto do workspace indexado, como o histórico e o registro de arquivos ignorados.
     """
     base = Path.cwd() if workspace_dir is None else Path(workspace_dir).absolute()
-    return base / GOODFELLA_DIR / "chroma_db"
+    return base / GOODFELLA_DIR / VECTOR_DB_DIR
 
-def get_client(workspace_dir: Union[Path, str, None] = None) -> chromadb.PersistentClient:
+def _remove_legacy_chroma_db(db_path: Path) -> None:
     """
-    Inicializa e retorna o cliente ChromaDB em modo embutido e persistente,
-    usando o banco do workspace informado (padrão: diretório atual).
+    Versões anteriores guardavam o índice no formato do ChromaDB (.goodfella/chroma_db),
+    que o banco atual não lê. É só um cache: o sync reindexa o projeto no novo banco
+    (o modelo de embeddings é o mesmo), então a pasta antiga vira espaço desperdiçado.
+    """
+    legacy = db_path.parent / LEGACY_CHROMA_DIR
+    if legacy.is_dir() and not legacy.is_symlink():
+        try:
+            shutil.rmtree(legacy)
+            get_logger().info("Índice antigo do ChromaDB removido (%s); o projeto será reindexado.", legacy)
+        except OSError as e:
+            get_logger().warning("Não foi possível remover o índice antigo do ChromaDB (%s): %s", legacy, e)
+
+def get_client(workspace_dir: Union[Path, str, None] = None) -> VectorStore:
+    """
+    Abre e retorna o banco vetorial persistente do workspace informado (padrão: diretório atual).
     """
     db_path = get_db_path(workspace_dir)
-    
-    # Garante que os diretórios necessários existem antes de invocar o Chroma
-    db_path.mkdir(parents=True, exist_ok=True)
-    
-    client = chromadb.PersistentClient(
-        path=str(db_path),
-        settings=Settings(
-            anonymized_telemetry=False,
-            is_persistent=True
-        )
-    )
-    return client
+    _remove_legacy_chroma_db(db_path)
+    return VectorStore(db_path)
 
 BASE_COLLECTION_NAME = "goodfella_codebase"
 
@@ -63,25 +69,24 @@ def get_collection_name() -> str:
         model = settings["model"]
         safe_model = re.sub(r"[^A-Za-z0-9._-]", "-", model)
         if len(safe_model) <= 30 and safe_model[-1:].isalnum():
-            # Nome legível, mantido como antes para preservar coleções já existentes
+            # Nome legível, mantido estável entre versões
             return f"{BASE_COLLECTION_NAME}__ollama_{safe_model}"
         # Nomes longos (truncados) ou terminados em símbolo recebem um hash do nome original:
-        # evita colisão entre modelos com o mesmo prefixo e garante final alfanumérico (exigido pelo Chroma)
+        # evita colisão entre modelos com o mesmo prefixo e mantém nome curto e com final alfanumérico
         digest = hashlib.sha1(model.encode("utf-8")).hexdigest()[:8]
         return f"{BASE_COLLECTION_NAME}__ollama_{safe_model[:26]}-{digest}"
     return BASE_COLLECTION_NAME
 
 def get_embedding_function():
     """
-    Retorna a função de embedding configurada, ou None para usar o padrão do Chroma.
+    Retorna a função de embedding configurada, ou None para usar o padrão (all-MiniLM-L6-v2 em ONNX).
     """
     settings = get_embedding_settings()
     if settings["provider"] == "ollama":
-        from chromadb.utils.embedding_functions import OllamaEmbeddingFunction
         return OllamaEmbeddingFunction(url=settings["url"], model_name=settings["model"])
     return None
 
-def get_collection(client: chromadb.PersistentClient, collection_name: Optional[str] = None):
+def get_collection(client: VectorStore, collection_name: Optional[str] = None) -> Collection:
     """
     Retorna a coleção principal de vetores ou cria uma nova se não existir.
     """
