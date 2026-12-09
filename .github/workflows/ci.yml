@@ -24,5 +24,13 @@ jobs:
       - name: Install dependencies
         run: uv sync --all-extras --dev
 
+      # Modelo ONNX de embeddings do Chroma (~80 MB), usado pelos testes marcados com real_embeddings
+      - name: Cache Chroma embedding model
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/chroma
+          key: chroma-onnx-${{ runner.os }}-${{ hashFiles('uv.lock') }}
+          restore-keys: chroma-onnx-${{ runner.os }}-
+
       - name: Run pytest
         run: uv run pytest

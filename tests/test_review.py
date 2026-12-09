@@ -324,6 +324,7 @@ class TestHandleReviewCommandLine:
 class TestAntiPatternDetectionAndQuality:
     """Validação da detecção de anti-patterns e qualidade do relatório (Teste 5.3)."""
 
+    @pytest.mark.real_embeddings  # código de god class -> regras de arquitetura: exige semântica, não só termos
     def test_bad_god_class_signals_and_rules_retrieval(self, tmp_path: Path, monkeypatch):
         monkeypatch.chdir(tmp_path)
         init_environment()

@@ -7,6 +7,7 @@ import re
 import shlex
 import shutil
 import questionary
+from rich.markup import escape
 from rich.prompt import Prompt, Confirm
 from pathlib import Path
 from typing import Tuple, Optional, List, Dict
@@ -201,9 +202,9 @@ def handle_setup() -> None:
     config["provider"] = provider
     
     current_model = config["models"].get(provider, "")
-    console.print(f"[info]Atenção: O nome do modelo deve ser escrito EXATAMENTE como exigido pelo {provider}.[/info]")
+    console.print(f"[info]Atenção: O nome do modelo deve ser escrito EXATAMENTE como exigido pelo {escape(provider)}.[/info]")
     console.print(f"[dim]💡 O valor entre parênteses é o modelo atual (pressione Enter para mantê-lo).[/dim]")
-    model = Prompt.ask(f"Digite o modelo para {provider}", default=current_model)
+    model = Prompt.ask(f"Digite o modelo para {escape(provider)}", default=current_model)
     if model.strip():
         config["models"][provider] = model.strip()
     
@@ -231,15 +232,15 @@ def handle_status() -> None:
     has_key = bool(get_api_key(config, provider))
     
     console.print("\n[bold magenta]=== Status do Goodfella ===[/bold magenta]")
-    console.print(f"[info]Provedor Ativo:[/info] {provider}")
-    console.print(f"[info]Modelo Ativo:[/info] {model}")
+    console.print(f"[info]Provedor Ativo:[/info] {escape(provider)}")
+    console.print(f"[info]Modelo Ativo:[/info] {escape(str(model))}")
     
     if provider != "ollama":
         key_status = "[success]Configurada[/success]" if has_key else "[danger]Não Configurada[/danger]"
-        console.print(f"[info]API Key ({provider}):[/info] {key_status}")
+        console.print(f"[info]API Key ({escape(provider)}):[/info] {key_status}")
     
     embedding = get_embedding_settings()
-    embedding_label = "padrão do Chroma (ONNX embutido)" if embedding["provider"] != "ollama" else f"Ollama ({embedding['model']})"
+    embedding_label = "padrão do Chroma (ONNX embutido)" if embedding["provider"] != "ollama" else f"Ollama ({escape(embedding['model'])})"
     console.print(f"[info]Embeddings:[/info] {embedding_label}")
 
     try:
@@ -248,7 +249,7 @@ def handle_status() -> None:
         count = col.count()
         console.print(f"[info]Vetores na base local:[/info] {count}")
     except Exception as e:
-        console.print(f"[danger]Erro ao acessar banco vetorial:[/danger] {e}")
+        console.print(f"[danger]Erro ao acessar banco vetorial:[/danger] {escape(str(e))}")
     console.print()
 
 def handle_refresh() -> None:
@@ -261,12 +262,12 @@ def handle_refresh() -> None:
             sync_rules()
             run_indexing_pipeline()
     except WorkspaceTooLargeError as e:
-        console.print(f"[danger]Sincronização abortada:[/danger] {e}\n")
+        console.print(f"[danger]Sincronização abortada:[/danger] {escape(str(e))}\n")
         return
     except Exception as e:
         # Ex: Ollama de embeddings fora do ar. Não pode derrubar a CLI.
         get_logger().error("Falha no /refresh: %s", e, exc_info=True)
-        console.print(f"[danger]Não foi possível sincronizar a base vetorial:[/danger] {e}")
+        console.print(f"[danger]Não foi possível sincronizar a base vetorial:[/danger] {escape(str(e))}")
         console.print("[info]Se usa embeddings via Ollama, verifique se o servidor está rodando e o modelo foi baixado. Detalhes em .goodfella/goodfella.log[/info]\n")
         return
     console.print("[success]Sincronização concluída![/success]\n")
@@ -295,11 +296,11 @@ def handle_rebuild() -> None:
                     sync_rules()
                     run_indexing_pipeline()
             except WorkspaceTooLargeError as e:
-                console.print(f"[danger]Reconstrução abortada:[/danger] {e}\n")
+                console.print(f"[danger]Reconstrução abortada:[/danger] {escape(str(e))}\n")
                 return
             console.print("[success]Base reconstruída com sucesso![/success]\n")
         except Exception as e:
-            console.print(f"[danger]Erro ao reconstruir base:[/danger] {e}\n")
+            console.print(f"[danger]Erro ao reconstruir base:[/danger] {escape(str(e))}\n")
     else:
         console.print("[info]Operação cancelada.[/info]\n")
 
@@ -324,7 +325,7 @@ def handle_help() -> None:
     ]
     
     for cmd, desc in commands:
-        console.print(f"  [bold cyan]{cmd}[/bold cyan] - {desc}")
+        console.print(f"  [bold cyan]{escape(cmd)}[/bold cyan] - {escape(desc)}")
     console.print()
 
 def handle_review(cmd: str) -> Tuple[Optional[str], Optional[str]]:
@@ -372,9 +373,9 @@ def handle_review(cmd: str) -> Tuple[Optional[str], Optional[str]]:
                 numbered = add_line_numbers(content)
                 code_blocks.append(f"--- Arquivo: {f} ---\n{numbered}")
             except Exception:
-                console.print(f"[warning]Erro ao ler {f}[/warning]")
+                console.print(f"[warning]Erro ao ler {escape(f)}[/warning]")
         else:
-            console.print(f"[warning]Arquivo {f} não encontrado.[/warning]")
+            console.print(f"[warning]Arquivo {escape(f)} não encontrado.[/warning]")
             
     if not code_blocks:
         return None, None
@@ -417,7 +418,7 @@ def handle_review(cmd: str) -> Tuple[Optional[str], Optional[str]]:
 
         rules_context = format_rules_context(unique_rule_files)
     except Exception as e:
-        console.print(f"[warning]Aviso: Falha ao buscar regras no RAG: {e}[/warning]")
+        console.print(f"[warning]Aviso: Falha ao buscar regras no RAG: {escape(str(e))}[/warning]")
         rules_context = "Nenhuma regra disponível."
     
     # Só os arquivos efetivamente lidos entram no escopo: citar um arquivo ausente
@@ -595,7 +596,7 @@ def handle_rule_add() -> None:
         try:
             rule_content = import_path.read_text(encoding="utf-8")
         except Exception as e:
-            console.print(f"[danger]Erro ao ler o arquivo: {e}[/danger]\n")
+            console.print(f"[danger]Erro ao ler o arquivo: {escape(str(e))}[/danger]\n")
             return
             
         suggested_name = import_path.name
@@ -610,9 +611,9 @@ def handle_rule_add() -> None:
         target_dir.mkdir(parents=True, exist_ok=True)
         dest_path = target_dir / rule_name
         dest_path.write_text(rule_content, encoding="utf-8")
-        console.print(f"[success]Regra salva em: {dest_path.relative_to(Path.cwd()) if scope == 'local' else dest_path}[/success]")
+        console.print(f"[success]Regra salva em: {escape(str(dest_path.relative_to(Path.cwd()) if scope == 'local' else dest_path))}[/success]")
     except Exception as e:
-        console.print(f"[danger]Erro ao salvar arquivo de regra: {e}[/danger]\n")
+        console.print(f"[danger]Erro ao salvar arquivo de regra: {escape(str(e))}[/danger]\n")
         return
         
     # Re-vetorizar (RAG Sync)
@@ -620,7 +621,7 @@ def handle_rule_add() -> None:
         try:
             sync_rules()
         except Exception as e:
-            console.print(f"[danger]Erro na sincronização de regras: {e}[/danger]\n")
+            console.print(f"[danger]Erro na sincronização de regras: {escape(str(e))}[/danger]\n")
             return
             
     console.print("[success]Regras sincronizadas com sucesso![/success]\n")
@@ -646,7 +647,7 @@ def handle_deep_review(cmd: str) -> Tuple[Optional[str], Optional[str]]:
     # Mesmo limite da indexação: evita ler (e enviar ao LLM) uma pasta gigante por engano
     limit = get_max_index_files(load_config())
     if len(valid_files) > limit:
-        console.print(f"[danger]Deep Review abortado:[/danger] {WorkspaceTooLargeError(len(valid_files), limit)}\n")
+        console.print(f"[danger]Deep Review abortado:[/danger] {escape(str(WorkspaceTooLargeError(len(valid_files), limit)))}\n")
         return None, None
         
     code_blocks = []

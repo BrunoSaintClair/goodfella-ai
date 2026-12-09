@@ -186,7 +186,7 @@ def print_welcome():
         console.print("[warning]⚠️  Lembre-se de manter seu servidor LLM rodando (ex: 'ollama serve'), senão a aplicação não funcionará![/warning]")
         console.print("[success]💡 Dica: Se o seu computador possui placa de vídeo (GPU) dedicada, instale a versão com suporte a GPU do Ollama. Os modelos locais rodarão mais rápido![/success]")
     else:
-        console.print(f"[info]Provedor de Nuvem Ativo: {provider.capitalize()}[/info]")
+        console.print(f"[info]Provedor de Nuvem Ativo: {escape(provider.capitalize())}[/info]")
         
     console.print("[info]Digite /help para ver a lista de comandos disponíveis.[/info]\n")
 
@@ -202,7 +202,7 @@ def main() -> None:
 
         reason = unsafe_workspace_reason()
         if reason:
-            console.print(f"[warning]Você está executando o Goodfella em {reason}.[/warning]")
+            console.print(f"[warning]Você está executando o Goodfella em {escape(reason)}.[/warning]")
             console.print("[info]Ele criaria .goodfella/ e .gitignore aqui e indexaria tudo abaixo. Rode na raiz de um projeto.[/info]")
             if not Confirm.ask("Continuar mesmo assim?", default=False):
                 return
@@ -214,12 +214,12 @@ def main() -> None:
                 sync_rules()
                 run_indexing_pipeline()
         except WorkspaceTooLargeError as e:
-            console.print(f"\n[warning]Indexação ignorada: {e}[/warning]")
+            console.print(f"\n[warning]Indexação ignorada: {escape(str(e))}[/warning]")
         except KeyboardInterrupt:
             console.print("\n[warning]Sincronização interrompida. O chat segue sem contexto atualizado; use /refresh quando quiser sincronizar.[/warning]")
         except Exception as e:
             get_logger().error("Falha ao sincronizar a base vetorial: %s", e, exc_info=True)
-            console.print(f"\n[warning]Não foi possível sincronizar a base vetorial: {e}[/warning]")
+            console.print(f"\n[warning]Não foi possível sincronizar a base vetorial: {escape(str(e))}[/warning]")
             console.print("[info]O chat segue sem contexto atualizado. Se usa embeddings via Ollama, verifique se o modelo foi baixado. Detalhes em .goodfella/goodfella.log[/info]")
             
         # 2. Inicialização da Instância LangChain
@@ -227,7 +227,7 @@ def main() -> None:
         try:
             llm = get_llm()
         except ValueError as e:
-            console.print(f"\n[warning]Aviso de Configuração: {e}[/warning]")
+            console.print(f"\n[warning]Aviso de Configuração: {escape(str(e))}[/warning]")
             console.print("[info]Use o comando /setup para configurar seu provedor antes de interagir.[/info]")
         
         print_welcome()
@@ -263,7 +263,7 @@ def main() -> None:
                             llm = get_llm()
                             console.print("[success]Provedor LLM atualizado com sucesso.[/success]\n")
                         except ValueError as e:
-                            console.print(f"[warning]Aviso: {e}[/warning]\n")
+                            console.print(f"[warning]Aviso: {escape(str(e))}[/warning]\n")
                         continue
                     elif cmd == "/status":
                         handle_status()
@@ -288,7 +288,7 @@ def main() -> None:
                     try:
                         llm = get_llm()
                     except ValueError as e:
-                        console.print(f"\n[danger]Configuração Incompleta: {e}[/danger]")
+                        console.print(f"\n[danger]Configuração Incompleta: {escape(str(e))}[/danger]")
                         console.print("[info]Dica: Use o comando /setup para configurar seu provedor.[/info]\n")
                         continue
             
@@ -413,7 +413,7 @@ def main() -> None:
                 
                     # Fallback para erros genéricos
                     else:
-                        console.print(f"\n[danger]Erro inesperado do LLM: {error_msg}[/danger]")
+                        console.print(f"\n[danger]Erro inesperado do LLM: {escape(error_msg)}[/danger]")
                         console.print("[info]Dica: Verifique se sua conexão de internet está ativa e se os parâmetros estão corretos.[/info]")
                     continue
                 print("\n")
@@ -436,7 +436,7 @@ def main() -> None:
         console.print("\n[info]Encerrado.[/info]")
     except Exception as e:
         get_logger().critical("Erro fatal: %s", e, exc_info=True)
-        console.print(f"\n[danger]Erro Fatal: {e}[/danger]")
+        console.print(f"\n[danger]Erro Fatal: {escape(str(e))}[/danger]")
         sys.exit(1)
 
 if __name__ == "__main__":

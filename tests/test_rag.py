@@ -4,6 +4,8 @@ import os
 import time
 from pathlib import Path
 
+import pytest
+
 from goodfella.rag.scanner import scan_workspace
 from goodfella.rag.chunker import (
     get_splitter_for_file,
@@ -227,6 +229,7 @@ class TestEmbeddingConfig:
         monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path)
         save_config({**DEFAULT_CONFIG, "embedding": embedding})
 
+    @pytest.mark.real_embeddings  # verifica o padrão de produção (None = ONNX do Chroma)
     def test_default_keeps_legacy_collection(self, tmp_path, monkeypatch):
         from goodfella.rag.db import get_collection_name, get_embedding_function
         monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path)
